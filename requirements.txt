@@ -17,6 +17,10 @@ PyYAML==6.0.3
 openpyxl==3.1.5
 altair==6.3.0
 networkx==3.7
+statsmodels==0.15.0
+# optional models extra (Stage 2: explainable boosting machine and neural network), left out
+# here to keep the dashboard deployment small:
+#   pip install interpret-core==0.7.8 torch==2.15.0
 # optional tda extra
 ripser==0.6.15
 # dev

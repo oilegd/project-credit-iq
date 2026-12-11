@@ -1,0 +1,1892 @@
+# Input register of the build (part of the Build Record, docs/BUILD_RECORD.md).
+#
+# Every non-data input used by a build stage is listed here with the rule or source it
+# rests on. `key` is the dotted path in config/config.yaml and `value` must equal the
+# value there (tests/test_input_register.py checks both, and checks that no number in a
+# registered section is left unregistered).
+#
+# basis:  rule   = a convention chosen for this project, with its reason
+#         source = taken from an outside source, named in `reason`
+# status: proposed  = default taken from the build plan, not yet confirmed by the analyst
+#         confirmed = confirmed by the analyst (date in docs/BUILD_RECORD.md)
+
+sections:   # every numeric value under these config sections must be registered
+  - target.horizon
+  - panel
+  - simulator
+  - pd_models
+  - survival
+  - loss_pricing
+  - agnostic
+  - pricing_game
+  - synthetic_twin
+  - volatile_years
+  - decision
+
+inputs:
+  - key: target.horizon.months
+    value: [12, 24, 36]
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: >-
+      12 months is the usual one-year PD horizon. 24 and 36 are added because every loan
+      in the file is observed for at least 47 months, and 36 months is the shorter term.
+
+  - key: target.horizon.headline_months
+    value: 12
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: Build plan, decision 2 (12 months as headline, 36 as secondary).
+
+  - key: target.horizon.default_days_past_due
+    value: 90
+    stage: 0
+    basis: source
+    status: proposed
+    reason: >-
+      Basel Framework CRE36.68(2): "The obligor is past due more than 90 days on any
+      material credit obligation to the banking group." Read at
+      https://www.bis.org/basel_framework/chapter/CRE/36.htm on 2026-12-10 (version
+      effective 1 January 2023). The same paragraph lets a supervisor allow up to 180
+      days for retail loans. The Stage 0 report shows the default rates at 0 to 150 days.
+
+  - key: target.horizon.payment_count_tolerance
+    value: 0.10
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: >-
+      Interest accrues by the day, so a paid instalment often retires slightly less
+      principal than the schedule says: the counted number of instalments piles up just
+      below whole numbers. Measured on the real file, the 12-month default rate moves
+      from 3.11% to 3.09% as the tolerance goes from 0.05 to 0.50, and to 3.49% at zero.
+
+  - key: target.horizon.prepayment_min_months_early
+    value: 1
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: >-
+      Any payoff before the final scheduled month is a prepayment. On the real file a
+      loan that ends n months early ends with a lump sum of about n + 1 instalments from
+      the first month on, so the data shows no threshold; the earlier value of 3 was a
+      convention that moved 14,297 early payoffs into "maturity".
+
+  - key: panel.sample_rate
+    value: 0.25
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: >-
+      Expanding every loan gives about 11.4 million loan-months. A quarter of the loans
+      (about 2.9 million loan-months, 17,700 default events) fits in memory with features
+      joined and leaves enough events for the hazard models.
+
+  - key: project.random_seed
+    value: 42
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: Fixed seed carried over from the existing project; makes samples and bootstraps repeatable.
+
+  - key: simulator.n_loans
+    value: 20000
+    stage: 1
+    basis: rule
+    status: proposed
+    reason: >-
+      Large enough for the standard error of every driver coefficient to stay below
+      slope_se_max, small enough for the test suite to run in seconds.
+
+  - key: simulator.seed
+    value: 11
+    stage: 1
+    basis: rule
+    status: proposed
+    reason: Fixed seed of the planted-truth tests. Seeds 1 and 5 were also run and pass.
+
+  - key: simulator.tolerance.z_max
+    value: 4.0
+    stage: 1
+    basis: rule
+    status: proposed
+    reason: >-
+      Recovery criterion. With about 20 coefficients per test a correct estimator exceeds
+      4 standard errors with probability near 0.1%, while the planted faults produce
+      errors of 5 standard errors or more.
+
+  - key: simulator.tolerance.slope_se_max
+    value: 0.05
+    stage: 1
+    basis: rule
+    status: proposed
+    reason: >-
+      Keeps the recovery test from passing through lack of power: the smallest planted
+      driver coefficient that is not zero is 0.10 in absolute value.
+
+  - key: simulator.tolerance.lgd_mean_abs
+    value: 0.006
+    stage: 1
+    basis: rule
+    status: proposed
+    reason: About four standard errors (0.0014 each) of the mean LGD on roughly 2,600 simulated defaults.
+
+  - key: simulator.tolerance.calibration_slope_abs
+    value: 0.10
+    stage: 1
+    basis: rule
+    status: proposed
+    reason: About three standard errors (0.035 each, measured over eight seeds) of the calibration slope on 100,000 simulated loans.
+
+  - key: pd_models.feature_set
+    value: applicant
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Inputs known before the lender's own assessment: the applicant's statements and the credit
+      bureau record. The lender's grade and interest rate are left out, so the PD is not a copy
+      of the lender's model.
+
+  - key: pd_models.horizons
+    value: [12, 36]
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      12 months is the headline PD horizon (target.horizon.headline_months). 36 months is the
+      secondary horizon: the full life of the shorter loan term.
+
+  - key: pd_models.selection.split
+    value: calibration
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Loans issued in 2014 Q2. No model uses them for fitting, tuning or early stopping, so
+      their Gini is not flattered for the models that stop on the validation split.
+
+  - key: pd_models.selection.tolerance_gini
+    value: 0.01
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      One Gini point: a gain smaller than this does not pay for a model that is harder to
+      explain. Written into the configuration on 2026-12-10 before any Stage 2 model was fitted.
+
+  - key: pd_models.selection.complexity_order
+    value: [scorecard, ebm, monotone_gbm, mlp]
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Ordered by how much of the model a reader can check by hand. Scorecard: one table of
+      points. EBM: one curve per feature plus a few pair surfaces. Monotone boosting: hundreds
+      of trees, with guaranteed directions. Network: no readable structure. Fixed on 2026-12-10
+      before any Stage 2 model was fitted.
+
+  - key: pd_models.selection.require_declared_directions
+    value: true
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Only a candidate that takes no wrong-way step for any declared direction may be chosen;
+      the tolerance is then measured from the best such candidate. The requirement is Onur's
+      decision D7 (option b of question Q1, 2026-12-10). It was added after the test split had
+      been scored; the check that applies it moves loans of the selection split only. How it is
+      checked (no wrong-way step at all, on the loans of pd_models.monotone_check) is proposed.
+
+  - key: pd_models.monotone.dti
+    value: 1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      A larger share of income already committed to debt payments leaves less room for the new
+      instalment.
+
+  - key: pd_models.monotone.revol_util
+    value: 1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      A borrower closer to the credit limits has less unused credit to absorb a shock.
+
+  - key: pd_models.monotone.inq_last_6mths
+    value: 1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Several recent credit applications signal an urgent need for funds.
+
+  - key: pd_models.monotone.delinq_2yrs
+    value: 1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      A borrower who missed payments recently is not expected to be safer than one who did not.
+
+  - key: pd_models.monotone.pub_rec
+    value: 1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Bankruptcies, liens and judgments on record are not expected to lower risk.
+
+  - key: pd_models.monotone.collections_12_mths_ex_med
+    value: 1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Debts sent to collection in the last year are not expected to lower risk.
+
+  - key: pd_models.monotone.annual_inc
+    value: -1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Higher income means more capacity to pay the same instalment and the same debts.
+
+  - key: pd_models.monotone.earliest_cr_line
+    value: 1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      A later first credit line means a shorter credit record, so less evidence of repayment
+      over time.
+
+  - key: pd_models.scorecard.fine_bins
+    value: 20
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Starting grid of quantile bins (5% of loans each) before bins are merged.
+
+  - key: pd_models.scorecard.max_bins
+    value: 6
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Keeps each feature readable in a points table; further bins are merged where the loss of
+      information value is smallest.
+
+  - key: pd_models.scorecard.min_bin_share
+    value: 0.05
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      A bin needs enough loans for a stable default rate: 5% of training loans is about 9,400
+      loans and about 290 defaults at the 12-month rate.
+
+  - key: pd_models.scorecard.min_missing_share
+    value: 0.01
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Missing values (and pooled rare levels) get their own weight of evidence only above 1% of
+      loans; below that they are scored as the portfolio average.
+
+  - key: pd_models.scorecard.min_iv
+    value: 0.02
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Common scorecard rule of thumb for a feature that is too weak to keep. A convention, not
+      taken from a verified source.
+
+  - key: pd_models.scorecard.significance
+    value: 0.05
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Conventional level for the Wald test of a regression coefficient.
+
+  - key: pd_models.scorecard.points_to_double_odds
+    value: 20
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Scaling convention; any value gives the same ranking and the same PD.
+
+  - key: pd_models.scorecard.base_score
+    value: 600
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Scaling convention; any value gives the same ranking and the same PD.
+
+  - key: pd_models.scorecard.base_odds
+    value: 50
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Scaling convention: 600 points mean odds of repayment of 50 to 1, about a 2% PD, near the
+      12-month default rate of 3%.
+
+  - key: pd_models.monotone_gbm.method
+    value: basic
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      The only one of LightGBM's three methods (basic, intermediate, advanced) that took no
+      wrong-way step in the Stage 2 check with LightGBM 4.7.0. "advanced" was the first
+      choice; the no-wrong-way-step test failed on it on 2026-12-10, before the test split
+      was scored, and the method was changed for that reason.
+
+  - key: pd_models.ebm.interactions
+    value: 10
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      A handful of pairwise terms keeps the model readable; the library default of three per
+      feature would add 75.
+
+  - key: pd_models.ebm.outer_bags
+    value: 8
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Number of bagged fits averaged by the EBM; lowered from the library default of 14 to
+      shorten the run.
+
+  - key: pd_models.mlp.hidden
+    value: [64, 32]
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Two small hidden layers: enough for interactions among about 40 inputs, small next to
+      188,000 training loans. Not tuned: the network is a benchmark.
+
+  - key: pd_models.mlp.dropout
+    value: 0.1
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Light regularisation; a common default. Not tuned: the network is a benchmark.
+
+  - key: pd_models.mlp.learning_rate
+    value: 0.001
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Default step size of the Adam optimiser. Not tuned: the network is a benchmark.
+
+  - key: pd_models.mlp.weight_decay
+    value: 0.00001
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Light weight penalty. Not tuned: the network is a benchmark.
+
+  - key: pd_models.mlp.batch_size
+    value: 512
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      About 370 updates per pass over the training loans. Not tuned: the network is a benchmark.
+
+  - key: pd_models.mlp.max_epochs
+    value: 60
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Upper bound; training stops earlier on the validation split. Not tuned: the network is a
+      benchmark.
+
+  - key: pd_models.mlp.patience
+    value: 6
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Passes without improvement of the validation log loss before training stops. Not tuned:
+      the network is a benchmark.
+
+  - key: pd_models.mlp.n_seeds
+    value: 5
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Networks averaged, so the benchmark does not depend on one random start. Not tuned: the
+      network is a benchmark.
+
+  - key: pd_models.agreement.top_share
+    value: 0.10
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      The riskiest tenth of loans is where a lender's decline or price decision is made.
+
+  - key: pd_models.monotone_check.n_loans
+    value: 500
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Loans moved along each constrained input: drawn from the selection split for the
+      selection rule, and from the test split for the reported check. With 25 values an input
+      gives 12,000 steps; a count gives fewer (500 per step between two of its values).
+
+  - key: pd_models.monotone_check.grid_points
+    value: 25
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Values each constrained input is moved through. A count with at most 25 values in the
+      range (recent inquiries, delinquencies, public records, collections) takes every value;
+      other inputs take observed values at 25 evenly spaced quantiles.
+
+  - key: pd_models.monotone_check.upper_quantile
+    value: 0.999
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      The grid runs from the smallest training value to the 99.9th percentile, so that rare
+      counts (a second public record, a collection) are checked while single extreme values
+      are not. The first version stopped at the 99th percentile and gave the collections
+      input a single value, so no step was checked for it; it was widened on 2026-12-10.
+
+  - key: pd_models.low_end.revol_util
+    value: 0
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Revolving utilisation of 0%. Training loans there defaulted within 12 months at 4.65%,
+      against 2.42% at 10-20% (warning W17), so the declared direction is contradicted at this
+      end. Used only to compare PDs with observed defaults on the test split; added after the
+      test split had been scored.
+
+  - key: pd_models.low_end.dti
+    value: 2
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Debt-to-income ratio of 2 or less. Training loans there defaulted within 12 months at
+      3.94%, against 2.36% at 5-8 (warning W17). Used only to compare PDs with observed
+      defaults on the test split; added after the test split had been scored.
+
+  - key: pd_models.planted_truth.n_loans
+    value: 60000
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Simulated loans for the model check: about 19,000 in the simulated test split.
+
+  - key: pd_models.planted_truth.n_loans_large
+    value: 240000
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Four times the simulated sample, for the scorecard only: a gap to the planted PD that
+      comes from estimation noise must shrink when the sample grows.
+
+  - key: pd_models.planted_truth.gini_gap_max
+    value: 0.04
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Set on 2026-12-10 before the check was first run, as a guess at the estimation noise
+      of a model trained on about 1,400 simulated defaults. Not derived from a formula. The
+      measured gaps are in reports/stages/02_pd_models.md.
+
+  - key: survival.feature_set
+    value: applicant
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      The same inputs as the Stage 2 PD models (P12), so that the 12-month value of the term
+      structure can be compared with them.
+
+  - key: survival.report_months
+    value: [3, 6, 12, 18, 24, 30, 36, 48, 60]
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Months on book at which curves are tabulated in the report. Display only.
+
+  - key: survival.baseline_bands.default
+    value: [4, 7, 10, 13, 16, 19, 22, 25, 31, 37, 43, 49, 55]
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Quarterly bands over the first two years, where the default hazard changes fastest,
+      then half-years. The first band starts in month 4 because no default can be dated
+      earlier (90 days past due). A piecewise-constant baseline assumes no shape; the bands
+      are separate for 36- and 60-month loans.
+
+  - key: survival.baseline_bands.prepayment
+    value: [1, 4, 7, 10, 13, 16, 19, 22, 25, 31, 37, 43, 49, 55]
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      As for default, from month 1. The last band ends in the month before the final
+      scheduled payment; a payoff after that counts as maturity.
+
+  - key: survival.min_band_events
+    value: 20
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      A band of the baseline needs at least 20 events of its cause in the fitting
+      loan-months; a band with fewer is merged into the band before it (the first into the
+      next). A band without events has no finite estimate. The number is a rule of thumb.
+
+  - key: survival.collinear_share
+    value: 0.001
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      A covariate of which less than 0.1% of the variance is left unexplained by the
+      earlier covariates and a constant is left out (a variance inflation factor above
+      1,000). Added on 2026-12-10 after the first fit on real loans was not identified:
+      "has a delinquency history" and the missing-value indicator of "months since the
+      last delinquency" differ only for the 9 training loans with a delinquency but no
+      date, and the default coefficients of that contrast ran to -13.8 with a singular
+      information matrix. The earlier tolerance, 1e-6, caught exact duplicates only.
+
+  - key: survival.clip_quantiles
+    value: [0.005, 0.995]
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Numeric covariates are winsorised at the 0.5th and 99.5th percentiles of the fitting
+      loans, as for the Stage 2 network, so that a few extreme values do not set a linear
+      coefficient.
+
+  - key: survival.gbm.learning_rate
+    value: 0.05
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      As the Stage 2 boosting.
+
+  - key: survival.gbm.num_leaves
+    value: 31
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      A middle value of the Stage 2 grid. Not tuned: the boosting is a comparison here.
+
+  - key: survival.gbm.min_child_samples
+    value: 1000
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Rows are loan-months, and defaults are rare per month, so a leaf needs many rows to
+      contain more than a handful of them. A rule, not tuned.
+
+  - key: survival.gbm.feature_fraction
+    value: 0.8
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      As the Stage 2 boosting (80% of the features per tree).
+
+  - key: survival.gbm.bagging_fraction
+    value: 0.8
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      As the Stage 2 boosting (80% of the rows per tree).
+
+  - key: survival.gbm.bagging_freq
+    value: 1
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Rows are redrawn for every tree, as in Stage 2.
+
+  - key: survival.gbm.lambda_l2
+    value: 1.0
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      As most settings of the Stage 2 grid.
+
+  - key: survival.gbm.max_rounds
+    value: 2000
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Upper limit only; training stops on the validation split.
+
+  - key: survival.gbm.early_stopping_rounds
+    value: 50
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Training stops when the log loss on the loan-months of the validation split has not
+      improved for 50 rounds.
+
+  - key: survival.gbm.max_month
+    value: 36
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      The boosting's term structure is computed to month 36, enough for every horizon. Its
+      lifetime PD for 60-month loans is not needed: Stage 5 uses the multinomial-logit model.
+
+  - key: survival.tolerance.z_max
+    value: 4.0
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      An estimate passes if it lies within 4 standard errors of the value it should
+      reproduce, as for the Stage 1 recovery (P9). Applied to the planted cumulative
+      incidence and to the mean PD of the training split.
+
+  - key: survival.tolerance.gini_gap_max
+    value: 0.04
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      A hazard model fitted on simulated loans must rank the simulated test loans within
+      this Gini distance of their planted PD, as in the Stage 2 check.
+
+  - key: survival.tolerance.mean_rel_max
+    value: 0.10
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      The mean PD of a hazard model on simulated test loans must lie within 10% of their
+      mean planted PD. Set before the check was first run, as a guess at the estimation
+      noise; not derived from a formula.
+
+  - key: survival.backtest.ratio_band
+    value: 0.10
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      An issue quarter matches if its observed defaults are within 10% of the defaults the
+      model predicts for it. A rule of thumb, not a verified standard. Binomial noise alone
+      is about 3% to 5% of a training quarter's 12-month defaults.
+
+  - key: survival.planted_truth.n_loans
+    value: 60000
+    stage: 4
+    basis: rule
+    status: proposed
+    reason: >-
+      Simulated loans for the recovery checks, as in Stage 2.
+
+  # --- Stage 5: loss, pricing and cash flows ------------------------------------------------
+  - key: agnostic.horizon
+    value: 12
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: The Stage 2 headline target (default within 12 months), on which every model was chosen.
+
+  - key: agnostic.groups
+    value:
+      income_and_balances: [annual_inc, loan_amnt, revol_bal]
+      debt_burden: [dti, revol_util]
+      loan_terms: [term, purpose]
+      credit_record: [earliest_cr_line, issue_d, open_acc, total_acc]
+      recent_inquiries: [inq_last_6mths]
+      derogatory_marks: [delinq_2yrs, mths_since_last_delinq, pub_rec, mths_since_last_record, mths_since_last_major_derog, collections_12_mths_ex_med]
+      employment_and_housing: [emp_length, home_ownership]
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      Seven groups keep exact Shapley values affordable (128 coalitions) and each answers a
+      lending question: income and balances, debt burden, the loan itself, the length and
+      breadth of the credit record, recent credit seeking, derogatory marks, and
+      employment and housing. Inputs that feed one engineered feature share a group
+      (loan-to-income and revolving balance to income with income; open to total
+      accounts; credit history from the issue month), so no feature is split between
+      players.
+
+  - key: agnostic.shapley.n_loans
+    value: 400
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      Test loans explained by every model, chosen for run time: each loan needs 128
+      coalitions times the background (12,800 model calls per model). The report gives
+      the standard error of each group's mean absolute value, so the precision is shown.
+
+  - key: agnostic.shapley.n_background
+    value: 100
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      Training loans that supply the inputs a coalition leaves out. The values are exact
+      for this background; a larger one changes them only through the sample.
+
+  - key: agnostic.shapley.n_disagreement
+    value: 150
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      For each pair of models compared, loans that one model puts in its riskiest 10% and
+      the other does not, on each side.
+
+  - key: agnostic.disagreement_pairs
+    value: [[monotone_gbm, scorecard], [monotone_gbm, mlp]]
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      The chosen model against the simplest candidate (what complexity adds) and against
+      the network (the other family with the best selection-split Gini).
+
+  - key: agnostic.ale.n_loans
+    value: 20000
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Test loans for accumulated local effects; about 1,000 per bin.
+
+  - key: agnostic.ale.n_bins
+    value: 20
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Quantile bins of 5% of the loans each; a count takes every value instead.
+
+  - key: agnostic.ale.upper_quantile
+    value: 0.999
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      The effects stop at the 99.9th percentile, as in the Stage 2 direction check, so a
+      handful of extreme values does not set the last bin.
+
+  - key: agnostic.ice.n_loans
+    value: 1000
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Test loans whose individual curves are drawn; enough to measure their spread.
+
+  - key: agnostic.ice.n_points
+    value: 15
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Grid points per input, at quantiles (every value of a count with fewer).
+
+  - key: agnostic.surrogate.depths
+    value: [2, 3, 4, 6]
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      From 4 to 64 leaves; depth 3 (at most 8 rules) is the one printed, as the largest
+      tree a reader can follow.
+
+  - key: agnostic.surrogate.min_leaf_share
+    value: 0.01
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: A rule covers at least 1% of loans, so no leaf describes a handful of borrowers.
+
+  - key: agnostic.surrogate.n_fit
+    value: 50000
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Training loans on which each tree imitates a model; judged on test loans.
+
+  - key: agnostic.tolerance.efficiency
+    value: 1.0e-6
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      Shapley values must add up to the loan's log-odds minus the background mean; the
+      only error allowed is rounding.
+
+  - key: agnostic.tolerance.additive
+    value: 1.0e-6
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      The scorecard is additive in its bins, each built from inputs of one group, so each
+      group's Shapley value must equal the change when that group alone is added; again
+      only rounding is allowed.
+
+  - key: agnostic.tolerance.exact_vs_shap
+    value: 1.0e-6
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      On simulated loans, a boosting model on numeric inputs, where TreeSHAP with a
+      background sample computes the same quantity exactly: the two must agree up to
+      rounding.
+
+  - key: agnostic.tolerance.ale_gap
+    value: 0.25
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      On simulated loans the accumulated local effect of a model fitted to the outcomes
+      must lie within 0.25 log-odds (a factor of 1.28 on the odds) of the effect of the
+      planted PD, at every edge between the 5th and 95th percentiles. For scale: a planted
+      coefficient of 0.25 per standard deviation moves the log-hazard by about 0.8 between
+      the 5th and 95th percentiles of a normal input (3.3 standard deviations).
+
+  - key: agnostic.planted_truth.n_loans
+    value: 240000
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      The larger Stage 2 sample (pd_models.planted_truth.n_loans_large), on which the
+      scorecard came within 0.009 Gini of the planted PD.
+
+  - key: agnostic.planted_truth.ale_quantiles
+    value: [0.05, 0.95]
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: The gap is not judged in the outer 5% at each end, where bins hold few defaults.
+
+  - key: agnostic.planted_truth.n_shap_loans
+    value: 100
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Simulated test loans for the comparison with TreeSHAP and the null-player check.
+
+  - key: agnostic.planted_truth.n_shap_background
+    value: 50
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Background loans for the same comparison.
+
+  - key: agnostic.planted_truth.shap_model.n_estimators
+    value: 100
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: >-
+      A boosting model with numeric inputs only, fitted on the simulated loans' five
+      driver inputs, for the comparison with TreeSHAP. Its accuracy does not matter: the
+      check is that two exact computations of the same Shapley values agree.
+
+  - key: agnostic.planted_truth.shap_model.num_leaves
+    value: 15
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: Trees deep enough to hold interactions of three or more inputs, as real models do.
+
+  - key: agnostic.planted_truth.shap_model.learning_rate
+    value: 0.05
+    stage: 3
+    basis: rule
+    status: proposed
+    reason: The learning rate of the project's boosting models.
+
+  - key: loss_pricing.feature_set
+    value: applicant
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      The features of the PD and hazard models (P12), so that the LGD regression uses
+      nothing the lender's own assessment added.
+
+  - key: loss_pricing.lgd.clip
+    value: [0.0, 1.0]
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      A loss cannot be negative for the purpose of pricing; a recovery above the amount
+      owed (LGD below 0) is counted as no loss. No realised LGD is above 1.
+
+  - key: loss_pricing.lgd.segment
+    value: grade
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      The pricing review is by grade, so the segment means are by grade. The grade is used
+      only to describe LGD, not as an input of any PD.
+
+  - key: loss_pricing.lgd.r2_tolerance
+    value: 0.01
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      A model has to remove more than 1% of the squared error of the training mean, out of
+      time, to be worth its extra parts; the same simplest-within-tolerance rule as Stage 2.
+
+  - key: loss_pricing.lgd.collinear_share
+    value: 0.001
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      The Stage 4 rule (survival.collinear_share) applied to the LGD regression: a column
+      of which less than 0.1% of the variance is its own is left out. Added on 2026-12-10
+      after the first Stage 5 run warned that the regression's design was rank-deficient
+      ("has a major derogatory" equals the missing-value indicator of "months since the
+      last major derogatory"). Exact duplicates change only the coefficients. The near
+      duplicate it also removes (the missing-value indicator of "months since the last
+      delinquency") moved the regression's R2 on the 2014 defaults from -0.009 to +0.004;
+      one mean is used either way.
+
+  - key: loss_pricing.servicing_fee
+    value: 0.01
+    stage: 5
+    basis: source
+    status: proposed
+    reason: >-
+      LendingClub, Post-Effective Amendment No. 4 to Form S-1 (28 April 2014), section The
+      Offering: "Prior to making any payments on a Note, we will deduct a service charge
+      equal to 1.00% of that payment amount." Prepayments carry the same charge. Read on
+      sec.gov on 2026-12-10.
+
+  - key: loss_pricing.funding.files
+    value: [treasury_par_yield_curve_2012.csv, treasury_par_yield_curve_2013.csv, treasury_par_yield_curve_2014.csv]
+    stage: 5
+    basis: source
+    status: proposed
+    reason: >-
+      U.S. Treasury, Daily Treasury Par Yield Curve Rates, retrieved 2026-12-10
+      (data/external/SOURCES.md). The funding cost of a loan is the Treasury curve at its
+      issue month: a lender's funding without any spread.
+
+  - key: loss_pricing.funding.columns
+    value: ["1 Yr", "2 Yr", "3 Yr", "5 Yr"]
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      The published maturities that span the life of a 36- or 60-month loan.
+
+  - key: loss_pricing.funding.maturities
+    value: [12, 24, 36, 60]
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      The maturities of those columns in months. Between them the yield is interpolated
+      linearly; below one year it is held at the one-year yield. The par yield is used as the
+      rate of every month's discount factor, compounded monthly; at 2012-2014 levels (0.1% to
+      1.8%) the difference from a fitted zero curve is small.
+
+  - key: loss_pricing.max_rate
+    value: 1.0
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      Upper end of the search for a break-even rate; a loan that does not break even below
+      100% a year is reported as missing.
+
+  - key: loss_pricing.prepayment_scale
+    value: [0.5, 1.5]
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      One prepayment sensitivity, as the plan asks: prepayment hazards halved and raised by
+      half, default hazards unchanged.
+
+  - key: loss_pricing.review_splits
+    value: [validation, calibration, test]
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      Loans issued in 2014, whose hazards come from a model fitted on 2012-2013 loans only.
+
+  - key: loss_pricing.tolerance.z_max
+    value: 4.0
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      Simulated loans: expected cash and loss from the planted hazards against the realised
+      ones, within 4 standard errors, as for the Stage 1 recovery.
+
+  - key: loss_pricing.tolerance.cash_rel_max
+    value: 0.02
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      Real loans: the cash rebuilt from each loan's exit and the schedule may differ from the
+      amounts recorded (principal, interest and net recoveries) by at most 2% on the training
+      split. Partial prepayments and late interest are not in the schedule.
+
+  - key: loss_pricing.planted_truth.n_loans
+    value: 60000
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      Simulated loans for the recovery checks, as in Stages 2 and 4.
+
+  - key: loss_pricing.planted_truth.snapshot
+    value: "2020-06-01"
+    stage: 5
+    basis: rule
+    status: proposed
+    reason: >-
+      A snapshot after the end of every simulated loan, so that realised cash and losses are
+      complete.
+
+  - key: pricing_game.market_term
+    value: 36
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      The game is played on the loans issued in 2014 with this term: Stage 5 found every one
+      of them ended, so each lender's profit is complete. The 60-month loans of 2014 are
+      still open at the snapshot.
+
+  - key: pricing_game.market_splits
+    value: [calibration, test]
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      Loans issued from April to December 2014, which neither hazard model saw. The Stage 4
+      boosting chose its number of rounds on the validation split (2014 Q1), so lender B
+      would have an edge on those loans; they are left out of the market.
+
+  - key: pricing_game.margin_grid.start
+    value: 0.0
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      Lowest margin over the break-even rate: quoting the break-even rate itself.
+
+  - key: pricing_game.margin_grid.stop
+    value: 0.1
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      Highest margin, 10 points a year. Above it almost every quote of the riskier grades
+      exceeds the rate LendingClub charged, so a lender lends to few borrowers.
+
+  - key: pricing_game.margin_grid.step
+    value: 0.005
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      Half a point a year: 21 margins per lender, 441 pairs per game. A stable pair is
+      stable on this grid only.
+
+  - key: pricing_game.report_margins
+    value: [0.0, 0.01, 0.02, 0.03, 0.05]
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      The part of the payoff grid printed in the report; the whole grid is in the metrics
+      file.
+
+  - key: pricing_game.reference_margin
+    value: 0.02
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      A margin both lenders hold in the comparisons where margins do not respond to each
+      other, and in the simulated check. Two points is a third of the average gap between
+      the rate charged and the Stage 5 break-even rate of the 36-month loans of 2014 (12.1%
+      against 5.9%, weighted by amount), so most loans are still lent at it.
+
+  - key: pricing_game.noise_sd
+    value: [0.25, 0.5, 1.0, 1.5, 2.0]
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      Standard deviations of the log-normal noise that turns the boosting lender into weaker
+      copies of itself, from a slight to a severe loss of ranking; each copy keeps the
+      boosting's mean lifetime PD, so the copies differ in ranking, not in level. The Gini
+      each copy reaches is measured, not set.
+
+  - key: pricing_game.tolerance.break_even_abs_max
+    value: 1.0e-9
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      Lender L prices with the Stage 4 logit, as Stage 5 does: its break-even rates must
+      equal those of Stage 5 up to the bisection's precision.
+
+  - key: pricing_game.tolerance.value_rel_max
+    value: 0.001
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      At the rate charged, a lender's realised value must equal the Stage 5 value of the
+      rebuilt cash within 0.1% of the amount lent. The game uses the annuity instead of the
+      instalment rounded to the cent, and keeps each recovery as a share of the balance.
+
+  - key: pricing_game.tolerance.z_max
+    value: 4.0
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      Simulated loans: realised profit of the lender that knows the true hazards against its
+      expected profit, within 4 standard errors, as in Stages 1, 4 and 5.
+
+  - key: pricing_game.planted_truth.noise_sd
+    value: 1.0
+    stage: 6
+    basis: rule
+    status: proposed
+    reason: >-
+      The competitor of the lender that knows the true hazards is the true model with the
+      middle noise level of pricing_game.noise_sd. The simulated loans are those of the
+      Stage 5 check (loss_pricing.planted_truth).
+
+  - key: synthetic_twin.holdout_share
+    value: 0.2
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      A fifth of the real loans of every term and issue month is left out of every fit of
+      the twin. The held-out loans of the test split (about 26,600) are the test loans of the
+      utility check; all held-out loans are the yardstick of the privacy check, because they
+      show how close a new real loan comes to the fitting loans without any copying. About
+      339,000 loans remain to fit.
+
+  - key: synthetic_twin.quantile_points
+    value: 1000
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Each continuous column of each copula is held as 1,000 quantiles, at probabilities
+      0.05%, 0.15%, ..., 99.95%, with straight lines between them. No twin value lies beyond
+      the outermost two, and these are top- and bottom-coded so that at least 20 fitting
+      loans of the copula lie at or beyond each (synthetic_twin.min_level_count). So the most
+      extreme real values, the easiest to recognise, are never reproduced: in a copula of
+      40,000 loans or more the 0.05% quantile alone leaves 20 loans beyond each end, in a
+      smaller one the coding does. The coding was added on 2026-12-11 with the copulas by
+      issue year and delinquency record: with one copula per term, the 0.05% quantiles had
+      left at least 47 loans beyond each end (60-month loans, about 94,000 fitting loans).
+
+  - key: synthetic_twin.min_level_count
+    value: 20
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Counts are top- and bottom-coded so that the highest and the lowest value each hold at
+      least 20 fitting loans of the copula; a category held by fewer is merged with its
+      neighbour in the column's order; amounts and ratios are coded so that at least 20 lie
+      at or beyond the highest and the lowest value that can be drawn. Rare values are the
+      ones that can single out a borrower, and a share of fewer than about 20 loans is mostly
+      noise.
+
+  - key: synthetic_twin.correlation_classes
+    value: 20
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      For each pair of columns both are cut into at most 20 ordered classes of about equal
+      size, and the correlation of the normal variables behind them is estimated from the
+      table (polychoric correlation, two-step method of Olsson, 1979). Twenty classes keep
+      the shape of each column while a 20 by 20 table of 94,000 loans still holds about 235
+      loans per cell on average.
+
+  - key: synthetic_twin.eigen_floor
+    value: 1.0e-6
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Correlations estimated pair by pair need not form a valid correlation matrix. Any
+      eigenvalue below this floor is raised to it and the matrix rescaled to a unit diagonal;
+      the report gives the least eigenvalue before the repair and the largest change it made
+      to any correlation.
+
+  - key: synthetic_twin.recent_delinquency_months
+    value: 23
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      In the real file, "a delinquency in the past 2 years" (delinq_2yrs above 0) agrees with
+      "the last delinquency at most 23 months before the issue month" for 99.80% of loans,
+      against 99.05% at 22 months and 99.09% at 24 (measured on 2026-12-11). A copula cannot
+      hold such a link exactly, so the twin restores it after the draw for every loan.
+
+  - key: synthetic_twin.snapshot
+    value: "2019-03-01"
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      The month of the real file's snapshot. The twin's repayment fields show each loan as
+      the real file would have shown it then: a default is only recorded once charged off,
+      and the 60-month loans of 2014 are still open.
+
+  - key: synthetic_twin.privacy_sample
+    value: 20000
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Twin loans and held-out loans whose nearest fitting loan is searched for, each among
+      all fitting loans. With 20,000 the 5% quantile of the held-out distances rests on
+      1,000 loans.
+
+  - key: synthetic_twin.refit_min_indicator_loans
+    value: 50
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Planted truth of the hazard model: a covariate that is non-zero for fewer than 50 of
+      the twin loans of the refit is not estimated, and those loans are left out of the
+      refit. So few loans cannot estimate a coefficient, and without an event among them the
+      estimate does not exist. 50 is the count below which the Stage 4 encoder already
+      groups a category as infrequent (min_frequency in features/build_features.py). Set on
+      2026-12-11 after counting the rare home-ownership and purpose levels of the real
+      training loans, before any twin was drawn.
+
+  - key: synthetic_twin.min_stratum_loans
+    value: 500
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      One copula is fitted per term, issue year and delinquency record (none on file; a
+      delinquency without a major derogatory; both). A term and record whose smallest year
+      has fewer than 500 fitting loans get one copula over all their years. With 500 loans a
+      correlation near zero has a standard error of at least about 0.045 (1 / sqrt(500)).
+      The strata were added on 2026-12-11 after the first run, with one copula per term,
+      failed three fidelity limits (rank correlation, Cramer's V and missing patterns); no
+      limit was changed. On the real fitting loans the smallest stratum has 754 loans, so no
+      years are pooled.
+
+  - key: synthetic_twin.planted_replications
+    value: 20
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      The copulas' planted-truth check is repeated on 20 further draws of the copulas, each
+      with its own random stream, and reported beside the check; it does not change the
+      check's verdict. If the copulas, their sampler and the estimate are right, each draw
+      fails the check with probability 5% at most and the distances follow the standard
+      normal. The repeats show how often draws of these copulas fail, how far the distances
+      depart from the normal, and whether the pairs that fail recur from draw to draw, as
+      they would under a fault in a copula's sampler. Twenty draws take about three minutes
+      on the real loans. Added on 2026-12-11 after the second run on real loans failed the
+      check at one pair of 3,650 (4.69 standard errors against a limit of 4.35); the twin's
+      draw and the check were left as they were.
+
+  - key: synthetic_twin.tolerance.column_distance_max
+    value: 0.05
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Every column of the twin, in each term, against the fitting loans: the
+      Kolmogorov-Smirnov distance for a number (or the gap between the shares missing, if
+      larger), the total variation distance for a category. No share or cumulative share may
+      be off by more than 5 points. The same distance between held-out and fitting real
+      loans is reported beside it as the part sampling alone explains.
+
+  - key: synthetic_twin.tolerance.spearman_gap_max
+    value: 0.1
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Rank correlation of every pair of the 22 columns, twin against fitting loans, in each
+      term. A Gaussian copula holds the dependence of a pair in one number, so a pair whose
+      dependence has another shape can show a gap; 0.10 allows that and still catches a
+      relation that is lost or reversed.
+
+  - key: synthetic_twin.tolerance.cramers_v_gap_max
+    value: 0.1
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      The unordered columns with more than two levels (home ownership, purpose, income
+      verification) against every other column cut into 10 classes: Cramer's V, twin against
+      fitting loans. The copula orders their levels by default rate, so a relation that does
+      not follow that order can be lost; Cramer's V needs no order and shows it.
+
+  - key: synthetic_twin.tolerance.missing_pattern_max
+    value: 0.05
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Shares of the combinations of missing values among the five columns that can be
+      missing: total variation distance, as for one column.
+
+  - key: synthetic_twin.tolerance.mean_pd_rel_max
+    value: 0.05
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Mean 12-month PD of the Stage 4 logit, twin loans against fitting loans, within 5% of
+      the latter in each term. The twin's outcomes are drawn from this logit, so the check
+      asks whether the copula reproduces the mix of risk in the inputs, not whether the
+      logit is right.
+
+  - key: synthetic_twin.tolerance.gini_gap_max
+    value: 0.05
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      The Stage 2 model (monotone boosting) trained on twin loans against the same model
+      trained on as many fitting loans, both scored on held-out real loans of the test
+      split: its Gini may be lower by at most 0.05, about a sixth of the Stage 2 test Gini
+      (0.319). The twin's outcomes come from the Stage 4 logit, so a model trained on the
+      twin can learn no more than the logit knows; the logit's own Gini on the same loans is
+      reported beside both.
+
+  - key: synthetic_twin.tolerance.dcr_quantile
+    value: 0.05
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Distance to the closest fitting loan: the 5% quantile of the held-out real loans'
+      distances is the line twin loans are counted below. By construction 5% of held-out
+      loans fall below it.
+
+  - key: synthetic_twin.tolerance.dcr_share_max
+    value: 0.1
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      At most 10% of twin loans may fall below that line, twice the held-out share. A twin
+      that copied real loans, or moved them only slightly, would put far more there.
+
+  - key: synthetic_twin.tolerance.z_max
+    value: 4.0
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      Planted truth: every correlation of the copulas and every coefficient of the hazard
+      model, fitted again on the twin, within 4 standard errors of the value the twin was
+      drawn with, as in Stages 1, 4, 5 and 6; for a family of estimates so large that 4 is
+      too tight, the Bonferroni bound of synthetic_twin.tolerance.family_error instead.
+
+  - key: synthetic_twin.tolerance.family_error
+    value: 0.05
+    stage: 7
+    basis: rule
+    status: proposed
+    reason: >-
+      If every estimate were right, the largest of n distances would pass the limit with
+      probability 5% at most: the limit is the larger of 4 and the z with 2 n P(Z > z) =
+      0.05 (Bonferroni, which holds whatever the dependence between the estimates). For the
+      462 pairs of the first run's single copula per term the bound is 3.87, so the limit
+      stays 4, as for the 116 coefficients of the hazard model (bound 3.52). The copulas by
+      issue year and delinquency record test about 3,800 pairs: there one distance beyond 4
+      has a chance of about 21% even if every estimate is right (under independence), and
+      the bound is about 4.36. Set on 2026-12-11 after the first run on real loans, which
+      passed both planted-truth checks, and before the second; a smoke run on simulated
+      loans had reached 4.10 over 1,844 pairs (bound 4.20).
+
+  - key: volatile_years.anchor
+    value: COROCLACBS.csv
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Build plan, decision 3 (default suggestion, not yet decided): the charge-off rate on
+      consumer loans other than credit cards at US commercial banks (FRED COROCLACBS) is the
+      published loss series closest to unsecured personal instalment loans. Series and
+      retrieval in data/external/SOURCES.md.
+
+  - key: volatile_years.sensitivity_anchor
+    value: CORCACBS.csv
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      The same rate for all consumer loans, credit cards included (FRED CORCACBS): a broader
+      series, to show how far the scenarios depend on the choice of anchor (build plan,
+      Stage 8: "with a sensitivity range").
+
+  - key: volatile_years.unemployment
+    value: UNRATE.csv
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Build plan, Stage 8 comparison "2020 as the unemployment relation implies": the
+      civilian unemployment rate (FRED UNRATE), averaged over the three months of each
+      quarter; quarters with a missing month are left out.
+
+  - key: volatile_years.base_years
+    value: [2012, 2014]
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Build plan, Stage 8: the bridge from bank loss rates to this portfolio is the ratio of
+      the anchor to its mean over 2012-2014, the issue years of the loan file. A ratio of 1
+      leaves the Stage 4 hazards as fitted, which treats the years they were fitted on as
+      the anchor's 2012-2014 level; the 2014-2017 scenario tests that bridge against what
+      the loans did.
+
+  - key: volatile_years.relation_years
+    value: [1985, 2019]
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Charge-offs on unemployment are fitted on every quarter from the anchor's first (1985
+      Q1) to the last before 2020, so that 2020 does not shape the relation it is compared
+      with (build plan, section 2.2).
+
+  - key: volatile_years.scenarios.as_it_happened.first_issue
+    value: "2014-04"
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      The market's own first issue month: the loans meet the years they lived in, 2014-05
+      to 2017-12, where their realised defaults can check the bridge.
+
+  - key: volatile_years.scenarios.crisis_2009.first_issue
+    value: "2008-04"
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Loans issued from April to December 2008 are on book from 2008-05 to 2011-12, through
+      the anchor's peak of 3.36% in 2009 Q2, 3.8 times its 2012-2014 mean (build plan,
+      section 2.2).
+
+  - key: volatile_years.scenarios.shock_2020.first_issue
+    value: "2019-04"
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Loans issued from April to December 2019 are on book from 2019-05 to 2022-12, through
+      the 2020 shock and the low losses of 2021.
+
+  - key: volatile_years.scenarios.rates_2022.first_issue
+    value: "2022-04"
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Loans issued from April to December 2022 are priced on the funding curve after the
+      rate rise began, and are on book from 2022-05 to 2025-12, as losses rose above their
+      2012-2014 level.
+
+  - key: volatile_years.funding_files
+    value: [treasury_par_yield_curve_2008.csv, treasury_par_yield_curve_2019.csv, treasury_par_yield_curve_2022.csv]
+    stage: 8
+    basis: source
+    status: proposed
+    reason: >-
+      U.S. Treasury daily par yield curves of the scenarios' issue years, used as in Stage 5
+      (the curve of the issue month); retrieval in data/external/SOURCES.md.
+
+  - key: volatile_years.correlation_pd_months
+    value: 12
+    stage: 8
+    basis: source
+    status: proposed
+    reason: >-
+      In the Basel IRB formulas the asset correlation of other retail exposures is a function
+      of the one-year PD (Basel Committee on Banking Supervision, An Explanatory Note on the
+      Basel II IRB Risk Weight Functions, July 2005, section 5.3, read on 2026-12-11). The PD
+      used is each loan's probability of default within 12 months under the Stage 4 hazards,
+      with prepayment competing.
+
+  - key: volatile_years.planted_truth.n_loans
+    value: 60000
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: As in the planted-truth checks of Stages 5 and 6.
+
+  - key: volatile_years.planted_truth.min_expected_defaults
+    value: 50
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      A calendar month is tested only if at least 50 defaults are expected in it with the
+      hazards unmoved, so that the normal approximation of its estimate holds; the binomial
+      standard error is then at most about 14% of the count.
+
+  - key: volatile_years.planted_truth.proportional_peak
+    value: 2.5
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      A planted crisis of 2.5 times the hazards at its peak, inside the range the scenarios
+      reach (the anchor's 2009 peak is 3.8 times its 2012-2014 mean), falling back to 1 on
+      both sides, so that rising and falling months are both tested.
+
+  - key: volatile_years.planted_truth.one_factor_peak
+    value: 1.2
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      A planted shift of 1.2 standard deviations of the common factor at its peak: a year as
+      bad as the factor brings about one year in nine (P(Z > 1.2) = 11.5%).
+
+  - key: volatile_years.planted_truth.bump_width_months
+    value: 8
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      The planted path follows b(c) = exp(-((c - c0) / 8)^2), with c0 the middle calendar
+      month, which is above 0.1 for about two years, like the rise and fall of the anchor
+      from 2008 to 2010.
+
+  - key: volatile_years.tolerance.target_rel_max
+    value: 1.0e-6
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      Each path is solved month by month, the one-factor path to 1e-12 in theta. A calendar
+      month whose default rate of exposure misses its target by more than one part in a
+      million would show a fault in the fitting, not rounding.
+
+  - key: volatile_years.tolerance.break_even_abs_max
+    value: 1.0e-9
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      As pricing_game.tolerance.break_even_abs_max: with the hazards unmoved and the 2014
+      funding, the stage's arithmetic must give Stage 5's break-even rates to rounding.
+
+  - key: volatile_years.tolerance.z_max
+    value: 4.0
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      As in Stages 1 and 4 to 7: every tested month of a planted path within 4 standard
+      errors of its planted value, and the mean distance within 4 / sqrt(n), n the months
+      tested, so that a bias shared by all months is caught too.
+
+  - key: volatile_years.tolerance.family_error
+    value: 0.05
+    stage: 8
+    basis: rule
+    status: proposed
+    reason: >-
+      As synthetic_twin.tolerance.family_error: the limit is the larger of 4 and the
+      Bonferroni bound for the months tested. With fewer than 789 months the bound is below
+      4, so the limit stays 4.
+
+  # Values that existed before the build, in the original pipeline's sections, and that the
+  # build's stages use. They were registered at close-out (Stage 9), after they had been
+  # used; their values were not changed.
+
+  - key: data.valid_ranges
+    value:
+      loan_amnt: [500, 40000]
+      annual_inc: [1, 100000000]
+      dti: [0, 100]
+      revol_util: [0, 2.0]
+      int_rate: [0, 1]
+      delinq_2yrs: [0, 100]
+      inq_last_6mths: [0, 100]
+      open_acc: [0, 200]
+      pub_rec: [0, 200]
+      total_acc: [0, 300]
+      revol_bal: [0, 100000000]
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: >-
+      Plausibility bounds of the original cleaning step, on which every stage builds: a value
+      outside is set to missing and the loan is kept. On this file they touch two values,
+      revolving utilisation above 200% (reports/metrics/data_preparation.json).
+
+  - key: evaluation.bootstrap_reps
+    value: 200
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: >-
+      Bootstrap resamples of the original pipeline, kept for the intervals of Stages 0, 2, 4
+      and 7 so that they are computed as the earlier ones were.
+
+  - key: evaluation.bootstrap_ci
+    value: 0.95
+    stage: 0
+    basis: rule
+    status: proposed
+    reason: The usual 95% level of the original pipeline's intervals, kept for the build's.
+
+  - key: model.primary_metric
+    value: roc_auc
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Stage 2's plain and monotone boosting choose among the grid's candidates by validation
+      AUC, which orders them as the Gini does, as the original pipeline did.
+
+  - key: model.selection_tolerance
+    value: 0.0005
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Grid candidates within 0.0005 validation AUC of the best are ties, broken by the lowest
+      validation log loss: the original pipeline treats a difference that small as noise.
+
+  - key: model.logistic_regression.clip_quantiles
+    value: [0.005, 0.995]
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Numeric inputs are clipped at the 0.5% and 99.5% quantiles of the training loans before
+      scaling, as for the original logistic regression; Stage 2 clips the neural network's
+      inputs the same way.
+
+  - key: model.lightgbm.n_estimators
+    value: 2000
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Upper bound on the boosting rounds of the original pipeline. Early stopping ends every
+      fit well before it: Stage 2's candidates stopped after 66 to 334 rounds.
+
+  - key: model.lightgbm.early_stopping_rounds
+    value: 100
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      A fit stops once the validation AUC has not improved for 100 rounds, as in the original
+      pipeline.
+
+  - key: model.lightgbm.learning_rate
+    value: 0.05
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: The original pipeline's learning rate, kept for Stage 2's plain and monotone boosting.
+
+  - key: model.lightgbm.param_grid
+    value:
+      - {num_leaves: 15, min_child_samples: 200, reg_lambda: 1.0}
+      - {num_leaves: 31, min_child_samples: 200, reg_lambda: 1.0}
+      - {num_leaves: 63, min_child_samples: 500, reg_lambda: 5.0}
+      - {num_leaves: 31, min_child_samples: 100, reg_lambda: 0.0}
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      The original pipeline's four candidates (leaves per tree, loans per leaf, L2 penalty),
+      kept for Stage 2's plain and monotone boosting, so that the grid was not tuned on the
+      build's targets.
+
+  - key: model.lightgbm.fixed_params
+    value: {subsample: 0.8, subsample_freq: 1, colsample_bytree: 0.8, n_jobs: -1, verbose: -1}
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Each round sees 80% of the loans and 80% of the inputs, as in the original pipeline.
+      n_jobs and verbose are computing settings; Stage 2 fits with LightGBM's deterministic
+      option, and its rebuild was identical (Build Record, section 7).
+
+  - key: model.calibration.methods
+    value: [none, sigmoid, isotonic]
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      Stage 2 maps each model's score to a PD on the 2014 Q2 split, choosing between no
+      mapping, a logistic (Platt) mapping and an isotonic one, as the original pipeline did.
+
+  - key: model.calibration.cv_folds
+    value: 5
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: >-
+      The choice is made by 5-fold cross-validation within the calibration split, so no
+      mapping is scored on loans it was fitted on; the winner is refitted on the whole split.
+
+  - key: model.calibration.selection_metric
+    value: brier
+    stage: 2
+    basis: rule
+    status: proposed
+    reason: The mapping with the lowest cross-validated Brier score is chosen (original pipeline).
+
+  # The decision simulation of the original pipeline (reports/evaluation_summary.md and the
+  # dashboard). Registered at close-out (Stage 9), when its LGD and exposure were replaced by
+  # the Stage 5 measurements; its other values are unchanged and remain illustrations.
+
+  - key: decision.lgd
+    value: 0.89
+    stage: 9
+    basis: rule
+    status: proposed
+    reason: >-
+      Measured in Stage 5 (reports/stages/05_loss_pricing.md, section 2) on the 70,830
+      charged-off loans of 2012-2014: total loss over total exposure at default is 0.889
+      (per-loan mean 0.890), rounded. Replaces the hypothetical 0.85 of the original pipeline.
+      Undiscounted, because the file has no recovery dates.
+
+  - key: decision.ead_fraction
+    value: 0.65
+    stage: 9
+    basis: rule
+    status: proposed
+    reason: >-
+      Measured in Stage 5 on the same loans: total exposure at default over the total amount
+      lent is 0.647 (per-loan mean 0.631), rounded. A ratio of sums, because the simulation
+      multiplies it by the dollar volume of the loans that defaulted. Replaces the 1.0 of the
+      original pipeline, which assumed nothing was repaid before default. One value for all
+      loans, though the share runs from 51% (grade A) to 79% (grade G).
+
+  - key: decision.profit_rate_good_loan
+    value: 0.12
+    stage: 9
+    basis: rule
+    status: proposed
+    reason: >-
+      Hypothetical lifetime margin on a repaid loan, as a fraction of the amount lent, kept
+      from the original pipeline as an illustration. Not measured: Stage 5 measures what
+      loans paid, and its value already nets out losses, the fee and funding, so it is not a
+      margin on repaid loans alone.
+
+  - key: decision.threshold_grid
+    value: [0.05, 0.075, 0.10, 0.125, 0.15, 0.175, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50]
+    stage: 9
+    basis: rule
+    status: proposed
+    reason: >-
+      Cut-offs on the calibrated PD at which the simulation reports its tables, kept from the
+      original pipeline: 0.025 apart up to 0.20, then 0.05 and 0.10 apart.
+
+  - key: decision.sensitivity.lgd
+    value: [0.60, 0.75, 0.85, 0.95]
+    stage: 9
+    basis: rule
+    status: proposed
+    reason: >-
+      Illustrative LGD values of the original pipeline's sensitivity table, kept; they bracket
+      the measured 0.89 and the per-grade means of 88.1% to 89.4%.
+
+  - key: decision.sensitivity.profit_rate_good_loan
+    value: [0.06, 0.09, 0.12, 0.15]
+    stage: 9
+    basis: rule
+    status: proposed
+    reason: >-
+      Illustrative margins of the original pipeline's sensitivity table, kept: half to one and
+      a quarter times the hypothetical 0.12.
+
+  - key: decision.risk_buckets
+    value:
+      - {name: "A - Very low", upper: 0.08}
+      - {name: "B - Low", upper: 0.14}
+      - {name: "C - Moderate", upper: 0.22}
+      - {name: "D - High", upper: 0.32}
+      - {name: "E - Very high", upper: 1.000001}
+    stage: 9
+    basis: rule
+    status: proposed
+    reason: >-
+      Five bands of the calibrated PD used by the original pipeline's dashboard and summary,
+      kept. They are display bands, not Lending Club's grades and not a rating scale.

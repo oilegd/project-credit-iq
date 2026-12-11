@@ -177,13 +177,177 @@ def curve_data(y: np.ndarray, p: np.ndarray, max_points: int = 400) -> dict[str,
     }
 
 
+# --------------------------------------------------------------------------------------
+# Credit-risk metrics: Gini, KS, PSI, calibration slope and intercept
+# --------------------------------------------------------------------------------------
+
+
+def gini(y: np.ndarray, p: np.ndarray) -> float:
+    """Gini coefficient (accuracy ratio): ``2 * AUC - 1``."""
+    return float(2.0 * roc_auc_score(y, p) - 1.0)
+
+
+def ks_statistic(y: np.ndarray, p: np.ndarray) -> float:
+    """Kolmogorov-Smirnov statistic: largest gap between the score distributions of
+    defaulters and non-defaulters."""
+    fpr, tpr, _ = roc_curve(y, p)
+    return float(np.max(np.abs(tpr - fpr)))
+
+
+def population_stability_index(
+    expected: np.ndarray, actual: np.ndarray, n_bins: int = 10, floor: float = 1e-4
+) -> float:
+    """PSI of ``actual`` against ``expected``: ``sum((a - e) * ln(a / e))`` over bins.
+
+    Bins are quantiles of the finite ``expected`` values; missing values form their own
+    bin. Bin shares are floored at ``floor`` so that an empty bin gives a finite value.
+    """
+    e = np.asarray(expected, dtype="float64")
+    a = np.asarray(actual, dtype="float64")
+    e_ok, a_ok = np.isfinite(e), np.isfinite(a)
+    if not e_ok.any() or not len(a):
+        raise ValueError("PSI needs finite expected values and a non-empty actual sample.")
+    edges = np.unique(np.quantile(e[e_ok], np.linspace(0, 1, n_bins + 1)[1:-1]))
+    e_counts = np.bincount(np.searchsorted(edges, e[e_ok], side="right"), minlength=len(edges) + 1)
+    a_counts = np.bincount(np.searchsorted(edges, a[a_ok], side="right"), minlength=len(edges) + 1)
+    e_counts = np.append(e_counts, (~e_ok).sum())
+    a_counts = np.append(a_counts, (~a_ok).sum())
+    used = (e_counts + a_counts) > 0
+    e_share = np.maximum(e_counts[used] / len(e), floor)
+    a_share = np.maximum(a_counts[used] / len(a), floor)
+    return float(np.sum((a_share - e_share) * np.log(a_share / e_share)))
+
+
+def _fit_logit(
+    X: np.ndarray, y: np.ndarray, offset: np.ndarray | None = None, max_iter: int = 50
+) -> np.ndarray:
+    """Maximum-likelihood logistic regression by Newton-Raphson (no penalty)."""
+    beta = np.zeros(X.shape[1])
+    off = np.zeros(len(y)) if offset is None else offset
+    for _ in range(max_iter):
+        mu = 1.0 / (1.0 + np.exp(-(X @ beta + off)))
+        w = np.maximum(mu * (1.0 - mu), 1e-12)
+        step = np.linalg.solve((X * w[:, None]).T @ X, X.T @ (y - mu))
+        beta = beta + step
+        if np.max(np.abs(step)) < 1e-10:
+            break
+    return beta
+
+
+def calibration_slope_intercept(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
+    """Logistic recalibration of the outcome on the model's log-odds.
+
+    * ``slope`` and ``intercept``: from ``logit(P(y=1)) = intercept + slope * logit(p)``.
+      A slope below 1 means predictions are too extreme, above 1 too compressed.
+    * ``intercept_at_slope_1`` (calibration-in-the-large): the intercept when the slope
+      is fixed at 1. Positive means the model under-predicts on average.
+
+    A perfectly calibrated model has slope 1 and both intercepts 0.
+    """
+    y, p = _validate(y, p)
+    if len(np.unique(y)) < 2:
+        return {k: float("nan") for k in ("slope", "intercept", "intercept_at_slope_1")}
+    pc = np.clip(p, EPS, 1 - EPS)
+    lp = np.log(pc / (1 - pc))
+    ones = np.ones((len(y), 1))
+    if np.ptp(lp) < 1e-12:
+        slope, intercept = float("nan"), float("nan")
+    else:
+        intercept, slope = _fit_logit(np.column_stack([ones, lp]), y.astype("float64"))
+    (citl,) = _fit_logit(ones, y.astype("float64"), offset=lp)
+    return {
+        "slope": float(slope),
+        "intercept": float(intercept),
+        "intercept_at_slope_1": float(citl),
+    }
+
+
+def risk_metrics(y: np.ndarray, p: np.ndarray) -> dict[str, float]:
+    """The metric set reported for every PD model in the build."""
+    y, p = _validate(y, p)
+    both = len(np.unique(y)) == 2
+    cal = calibration_slope_intercept(y, p)
+    return {
+        "n": int(len(y)),
+        "default_rate": float(y.mean()),
+        "mean_predicted": float(p.mean()),
+        "roc_auc": float(roc_auc_score(y, p)) if both else float("nan"),
+        "gini": gini(y, p) if both else float("nan"),
+        "ks": ks_statistic(y, p) if both else float("nan"),
+        "brier": float(brier_score_loss(y, np.clip(p, EPS, 1 - EPS))),
+        "calibration_slope": cal["slope"],
+        "calibration_intercept": cal["intercept"],
+        "calibration_in_the_large": cal["intercept_at_slope_1"],
+    }
+
+
+RISK_METRIC_FUNCS: dict[str, Callable[[np.ndarray, np.ndarray], float]] = {
+    "gini": gini,
+    "ks": ks_statistic,
+    "brier": lambda y, p: brier_score_loss(y, np.clip(p, EPS, 1 - EPS)),
+    "calibration_slope": lambda y, p: calibration_slope_intercept(y, p)["slope"],
+}
+
+
+def grouped_bootstrap_ci(
+    y: np.ndarray,
+    p: np.ndarray,
+    groups: np.ndarray,
+    reps: int = 200,
+    ci: float = 0.95,
+    seed: int = 42,
+    metrics: Mapping[str, Callable[[np.ndarray, np.ndarray], float]] | None = None,
+) -> dict[str, dict[str, float]]:
+    """Percentile bootstrap that resamples whole groups (issue months) with replacement.
+
+    Loans issued in the same month share conditions, so resampling single loans
+    understates uncertainty. With few groups the interval is itself rough: with six
+    test months it shows the spread between months more than a precise interval.
+    """
+    y, p = _validate(y, p)
+    metrics = metrics or RISK_METRIC_FUNCS
+    groups = np.asarray(groups)
+    if groups.shape != y.shape:
+        raise ValueError("groups must have one entry per observation.")
+    labels, inverse = np.unique(groups, return_inverse=True)
+    members = [np.flatnonzero(inverse == g) for g in range(len(labels))]
+    rng = np.random.default_rng(seed)
+    samples: dict[str, list[float]] = {k: [] for k in metrics}
+    for _ in range(reps):
+        drawn = rng.integers(0, len(labels), size=len(labels))
+        idx = np.concatenate([members[g] for g in drawn])
+        yb, pb = y[idx], p[idx]
+        if len(np.unique(yb)) < 2:
+            continue
+        for name, fn in metrics.items():
+            samples[name].append(float(fn(yb, pb)))
+    alpha = (1 - ci) / 2
+    out = {}
+    for name, vals in samples.items():
+        arr = np.asarray(vals)
+        out[name] = {
+            "point": float(metrics[name](y, p)),
+            "lower": float(np.nanquantile(arr, alpha)) if len(arr) else float("nan"),
+            "upper": float(np.nanquantile(arr, 1 - alpha)) if len(arr) else float("nan"),
+            "reps": len(arr),
+            "n_groups": len(labels),
+        }
+    return out
+
+
 __all__ = [
     "bootstrap_ci",
+    "calibration_slope_intercept",
     "calibration_table",
     "choose_threshold",
     "curve_data",
     "evaluate_predictions",
+    "gini",
+    "grouped_bootstrap_ci",
+    "ks_statistic",
     "paired_bootstrap_auc_diff",
+    "population_stability_index",
     "probability_metrics",
+    "risk_metrics",
     "threshold_metrics",
 ]

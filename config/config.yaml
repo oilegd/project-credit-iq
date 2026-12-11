@@ -9,8 +9,10 @@ project:
 paths:
   raw_file: data/raw/12_13_14 Excel.xlsx
   interim_dir: data/interim
+  external_dir: data/external     # public series with retrieval dates (SOURCES.md)
   processed_dir: data/processed
   synthetic_dir: data/synthetic
+  twin_dir: data/synthetic/twin   # Stage 7's twin and the pipeline run on it (local only)
   models_dir: models
   reports_dir: reports
   figures_dir: reports/figures
@@ -81,12 +83,327 @@ target:
   name: is_adverse
   positive_statuses: ["Charged Off", "Default"]
   negative_statuses: ["Fully Paid"]
-  # Unresolved at the data snapshot (~2019-03). Treating them as non-defaults would be wrong.
+  # Unresolved at the data snapshot (~2019-03). They are left out of the lifetime label
+  # (`is_adverse`), where treating them as non-defaults would be wrong. The fixed-horizon
+  # labels below keep them: each was observed long enough to know its 12-, 24- and
+  # 36-month outcome.
   excluded_statuses:
     - Current
     - In Grace Period
     - "Late (16-30 days)"
     - "Late (31-120 days)"
+  # Fixed-horizon default flags and exit types for ALL loans
+  # (creditiq.data.target.build_loan_outcomes). Every value is in config/input_register.yaml.
+  horizon:
+    issue_date_column: issue_d
+    last_payment_date_column: last_pymnt_d
+    months: [12, 24, 36]
+    headline_months: 12
+    # Loan terms used to count the instalments a borrower has paid in full.
+    principal_column: funded_amnt
+    rate_column: int_rate
+    installment_column: installment
+    principal_repaid_column: total_rec_prncp
+    # Default is dated when the oldest unpaid instalment became this many days past due
+    # (Basel Framework CRE36.68: "past due more than 90 days"). Multiple of 30.
+    default_days_past_due: 90
+    # An instalment counts as paid if at least (1 - tolerance) of its principal was repaid.
+    payment_count_tolerance: 0.10
+    # A loan paid in full at least this many months before its final scheduled payment is
+    # a prepayment; a payoff in the final scheduled month or later is a payoff at maturity.
+    prepayment_min_months_early: 1
+
+panel:
+  # Share of loans expanded into the loan-month panel (fixed random sample, project seed).
+  sample_rate: 0.25
+
+simulator:
+  # Planted-truth tests (tests/test_planted_truth.py). The simulator's planted values live
+  # in creditiq.data.simulator.SimulationSpec. The tolerances below were fixed on
+  # 2026-12-10, before any hazard, loss or pricing estimator was run on the real data.
+  n_loans: 20000
+  seed: 11
+  tolerance:
+    # An estimate must lie within this many standard errors of its planted value.
+    z_max: 4.0
+    # ...and the test must have power: standard error of a driver coefficient at most this.
+    slope_se_max: 0.05
+    # Mean realised LGD within this distance of the planted mean.
+    lgd_mean_abs: 0.006
+    # Calibration slope of the true PD within this distance of 1 (100,000 simulated loans).
+    calibration_slope_abs: 0.10
+
+pd_models:
+  # Stage 2: PD models on the fixed-horizon default flags (scripts/build_pd_models.py).
+  # Every value is in config/input_register.yaml. The values in this section were fixed
+  # before any of the four models was scored on the test split, except
+  # selection.require_declared_directions and low_end, which were added afterwards.
+  feature_set: applicant
+  # Horizons modelled, in months. The first is the headline; model selection uses it.
+  horizons: [12, 36]
+  selection:
+    # Split whose Gini decides. 2014 Q2 is not used to fit, tune or stop any model.
+    split: calibration
+    # The simplest model within this Gini distance of the best one is chosen.
+    tolerance_gini: 0.01
+    # Candidates from simplest to most complex.
+    complexity_order: [scorecard, ebm, monotone_gbm, mlp]
+    # Only a candidate with no wrong-way step for a declared direction, on loans of the
+    # selection split, may be chosen. Added after the test split was scored (decision D7).
+    require_declared_directions: true
+  # Direction of the PD in a raw input: +1 = may not fall when the input rises,
+  # -1 = may not rise. Applied to the monotone gradient boosting and to the scorecard's
+  # bins. The economic reason for each line is in the input register.
+  monotone:
+    dti: 1
+    revol_util: 1
+    inq_last_6mths: 1
+    delinq_2yrs: 1
+    pub_rec: 1
+    collections_12_mths_ex_med: 1
+    annual_inc: -1
+    earliest_cr_line: 1
+  scorecard:
+    fine_bins: 20                 # quantile bins before merging
+    max_bins: 6                   # bins per feature after merging (plus one for missing)
+    min_bin_share: 0.05           # smallest bin, as a share of training loans
+    min_missing_share: 0.01       # missing values get their own bin above this share
+    min_iv: 0.02                  # features below this information value are left out
+    significance: 0.05            # Wald test level for keeping a feature
+    points_to_double_odds: 20
+    base_score: 600
+    base_odds: 50                 # odds of repayment (good:bad) at the base score
+  monotone_gbm:
+    # LightGBM monotone_constraints_method. "basic" is the only one of its three methods
+    # that took no wrong-way step in the Stage 2 check (see reports/stages/02_pd_models.md).
+    method: basic
+  ebm:
+    interactions: 10              # pairwise terms added to the additive model
+    outer_bags: 8
+  mlp:
+    hidden: [64, 32]
+    dropout: 0.1
+    learning_rate: 0.001
+    weight_decay: 0.00001
+    batch_size: 512
+    max_epochs: 60
+    patience: 6
+    n_seeds: 5
+  agreement:
+    top_share: 0.10               # "riskiest loans" = this share with the highest PD
+  monotone_check:
+    n_loans: 500                  # loans moved along each constrained input, per split checked
+    grid_points: 25               # values per input (every value, for counts)
+    upper_quantile: 0.999         # the grid runs from the minimum to this quantile
+  # Low end of two inputs where the training loans contradict the declared direction
+  # (warning W17): the report compares the PDs of test loans at or below these values with
+  # their observed default rate. Used for that comparison only.
+  low_end:
+    revol_util: 0
+    dti: 2
+  planted_truth:
+    n_loans: 60000
+    # The scorecard is fitted once more on this many loans, to show that the gap to the
+    # planted PD is estimation noise that shrinks with the sample.
+    n_loans_large: 240000
+    # A model fitted on simulated loans must rank within this Gini distance of the
+    # planted PD on the simulated test split, and must not beat it by more than that.
+    gini_gap_max: 0.04
+
+survival:
+  # Stage 4: competing-risks survival on the loan-month panel (scripts/build_survival.py).
+  # Every value is in config/input_register.yaml; all were fixed before a hazard model
+  # was fitted on real loans.
+  feature_set: applicant
+  # Months on book at which curves are tabulated.
+  report_months: [3, 6, 12, 18, 24, 30, 36, 48, 60]
+  # Baseline of each cause: one level per band of months on book and per term. A band
+  # runs from its start to the month before the next start; the last one to the final
+  # month in which the cause is possible.
+  baseline_bands:
+    default: [4, 7, 10, 13, 16, 19, 22, 25, 31, 37, 43, 49, 55]
+    prepayment: [1, 4, 7, 10, 13, 16, 19, 22, 25, 31, 37, 43, 49, 55]
+  # A band with fewer events of its cause in the fitting loan-months is merged into the
+  # band before it (the first band into the next).
+  min_band_events: 20
+  # A covariate with less than this share of its variance left unexplained by the earlier
+  # covariates and a constant is left out (added 2026-12-10 after the first real fit).
+  collinear_share: 0.001
+  clip_quantiles: [0.005, 0.995]  # numeric covariates winsorised as for the network
+  gbm:
+    learning_rate: 0.05
+    num_leaves: 31
+    min_child_samples: 1000
+    feature_fraction: 0.8
+    bagging_fraction: 0.8
+    bagging_freq: 1
+    lambda_l2: 1.0
+    max_rounds: 2000
+    early_stopping_rounds: 50
+    max_month: 36                 # months of the boosting's term structure
+  tolerance:
+    z_max: 4.0                    # in standard errors, as for the Stage 1 recovery
+    gini_gap_max: 0.04            # per-loan PD against the planted PD, as in Stage 2
+    mean_rel_max: 0.10            # mean PD against the mean planted PD
+  backtest:
+    ratio_band: 0.10              # a vintage matches if observed / predicted is within 1 +- this
+  planted_truth:
+    n_loans: 60000
+
+agnostic:
+  # Stage 3: model-agnostic explanations of the four Stage 2 models
+  # (scripts/build_explanations.py). Every value is in config/input_register.yaml; all
+  # were fixed on 2026-12-10, before any explanation was computed on real loans.
+  horizon: 12                     # the Stage 2 headline target
+  # Groups of raw inputs: the players of the exact Shapley values. Inputs that feed one
+  # engineered feature share a group (loan-to-income; credit history from the issue month).
+  groups:
+    income_and_balances: [annual_inc, loan_amnt, revol_bal]
+    debt_burden: [dti, revol_util]
+    loan_terms: [term, purpose]
+    credit_record: [earliest_cr_line, issue_d, open_acc, total_acc]
+    recent_inquiries: [inq_last_6mths]
+    derogatory_marks: [delinq_2yrs, mths_since_last_delinq, pub_rec, mths_since_last_record, mths_since_last_major_derog, collections_12_mths_ex_med]
+    employment_and_housing: [emp_length, home_ownership]
+  shapley:
+    n_loans: 400                  # test loans explained by every model
+    n_background: 100             # training loans that supply the inputs a coalition leaves out
+    n_disagreement: 150           # per side: loans in one model's riskiest share, not the other's
+  disagreement_pairs: [[monotone_gbm, scorecard], [monotone_gbm, mlp]]
+  ale:
+    n_loans: 20000                # test loans
+    n_bins: 20
+    upper_quantile: 0.999         # edges stop here (a count takes every value up to it)
+  ice:
+    n_loans: 1000                 # test loans
+    n_points: 15
+  surrogate:
+    depths: [2, 3, 4, 6]
+    min_leaf_share: 0.01          # a leaf holds at least 1% of the loans
+    n_fit: 50000                  # training loans the trees imitate the models on
+  tolerance:
+    efficiency: 1.0e-6            # Shapley values add up to the change in log-odds
+    additive: 1.0e-6              # scorecard: a group's value = its effect when added alone
+    exact_vs_shap: 1.0e-6         # simulated: exact values against TreeSHAP, same background
+    ale_gap: 0.25                 # simulated: fitted ALE within this of the planted (log-odds)
+  planted_truth:
+    n_loans: 240000
+    ale_quantiles: [0.05, 0.95]   # the ALE gap is measured between these quantiles
+    n_shap_loans: 100
+    n_shap_background: 50
+    # Boosting model on the five driver inputs, numeric only, for the TreeSHAP comparison.
+    shap_model: {n_estimators: 100, num_leaves: 15, learning_rate: 0.05}
+
+loss_pricing:
+  # Stage 5: loss, break-even rate and cash flows (scripts/build_loss_pricing.py). Every
+  # value is in config/input_register.yaml; all were fixed on 2026-12-10, before any loss,
+  # cash flow or price was computed on real loans. Hazards come from the Stage 4 logit.
+  feature_set: applicant          # features of the LGD regression
+  lgd:
+    clip: [0.0, 1.0]              # realised LGD below 0 (recovered more than owed) set to 0
+    segment: grade                # segments of the "mean by segment" model
+    r2_tolerance: 0.01            # simplest LGD model within this out-of-time R2 of the best
+    collinear_share: 0.001        # regression columns with less of their own variance left out
+  # Share of every amount paid to note investors kept by LendingClub (prospectus, 2014).
+  servicing_fee: 0.01
+  funding:
+    # Monthly average of the daily Treasury par yields at the issue month
+    # (data/external/SOURCES.md): these columns, at these maturities in months.
+    files: [treasury_par_yield_curve_2012.csv, treasury_par_yield_curve_2013.csv, treasury_par_yield_curve_2014.csv]
+    columns: ["1 Yr", "2 Yr", "3 Yr", "5 Yr"]
+    maturities: [12, 24, 36, 60]
+  max_rate: 1.0                   # break-even rates above 100% a year are reported as missing
+  prepayment_scale: [0.5, 1.5]    # prepayment hazards scaled by these for the sensitivity
+  # Loans priced and reviewed: issued in 2014, so their hazards come from a model that did
+  # not see them.
+  review_splits: [validation, calibration, test]
+  tolerance:
+    z_max: 4.0                    # simulated loans: expected against realised, std. errors
+    cash_rel_max: 0.02            # real loans: cash rebuilt from each loan's exit, against paid
+  planted_truth:
+    n_loans: 60000
+    snapshot: "2020-06-01"        # late enough that every simulated loan has ended
+
+pricing_game:
+  # Stage 6: two lenders with different hazard models price the same loans
+  # (scripts/build_pricing_game.py). Every value is in config/input_register.yaml; all were
+  # fixed on 2026-12-10, before any game was played on real loans. Funding, fee, LGD and
+  # past-due months are those of Stage 5.
+  market_term: 36                 # the 2014 loans of this term have all ended (Stage 5)
+  # Loans neither hazard model saw: the boosting stopped on the validation split (2014 Q1).
+  market_splits: [calibration, test]
+  margin_grid: {start: 0.0, stop: 0.10, step: 0.005}   # margins over the break-even rate
+  report_margins: [0.0, 0.01, 0.02, 0.03, 0.05]          # shown in the payoff tables
+  reference_margin: 0.02          # held by both lenders where margins do not respond
+  # Weaker copies of the boosting lender: each loan's default hazard times exp(sd z + c),
+  # one standard normal z per loan, c set so the mean lifetime PD is unchanged.
+  noise_sd: [0.25, 0.5, 1.0, 1.5, 2.0]
+  tolerance:
+    break_even_abs_max: 1.0e-9    # lender L's break-even rates against those of Stage 5
+    value_rel_max: 0.001          # value at the rate charged against Stage 5's, share of lent
+    z_max: 4.0                    # simulated loans: realised profit against expected
+  planted_truth:
+    noise_sd: 1.0                 # the competitor of the lender that knows the true hazards
+
+synthetic_twin:
+  # Stage 7: a synthetic twin of the loan file (scripts/build_twin.py). Every value is in
+  # config/input_register.yaml; all but min_stratum_loans, tolerance.family_error and
+  # planted_replications were fixed on 2026-12-11, before any twin was drawn from real loans.
+  # The first two came with the copulas by issue year and delinquency record, after the first
+  # run on real loans and before the second (Build Record P47, P48); planted_replications after
+  # the second (P54).
+  # The outcomes come from the Stage 4 logit, the LGD from Stage 5's realised LGD.
+  holdout_share: 0.2              # real loans left out of every fit, within each term and month
+  quantile_points: 1000           # quantile grid of each continuous column, per copula
+  min_level_count: 20             # tails and category levels held by fewer loans are pooled
+  correlation_classes: 20         # ordered classes per column for the polychoric correlations
+  eigen_floor: 1.0e-6             # least eigenvalue allowed in each copula's correlation matrix
+  recent_delinquency_months: 23   # delinq_2yrs > 0 exactly when the last delinquency is this recent
+  snapshot: "2019-03-01"          # last month the twin's repayment fields show (as the real file)
+  privacy_sample: 20000           # twin and held-out loans whose nearest fitting loan is found
+  refit_min_indicator_loans: 50   # planted truth: a covariate non-zero for fewer refit loans is left out with them
+  min_stratum_loans: 500          # a term and delinquency record whose smallest issue year has fewer fitting loans get one copula over all years
+  planted_replications: 20        # further draws of the copulas on which their planted-truth check is repeated (reported, not checked)
+  tolerance:
+    column_distance_max: 0.05     # every column: KS or total variation distance, twin to real
+    spearman_gap_max: 0.10        # every pair of columns: rank correlation, twin to real
+    cramers_v_gap_max: 0.10       # unordered columns: Cramer's V with every other, twin to real
+    missing_pattern_max: 0.05     # combinations of missing columns: total variation distance
+    mean_pd_rel_max: 0.05         # mean 12-month PD of the Stage 4 logit, twin to real, by term
+    gini_gap_max: 0.05            # trained on the real loans minus trained on the twin
+    dcr_quantile: 0.05            # the held-out loans' distance quantile that twin loans are counted below
+    dcr_share_max: 0.10           # largest share of twin loans below it
+    z_max: 4.0                    # planted truth: estimates within this many standard errors, or
+    family_error: 0.05            # within the Bonferroni bound for this error over all of them, if larger
+
+volatile_years:
+  # Stage 8: the Stage 6 market (pricing_game.market_*) met in other years
+  # (scripts/build_volatile_years.py). Every value is in config/input_register.yaml; all were
+  # fixed on 2026-12-11, before any scenario was run on real loans. Hazards, LGD, fee, funding
+  # rule and past-due months are those of Stages 4 to 6. Series: data/external/SOURCES.md.
+  anchor: COROCLACBS.csv          # charge-off rate on other consumer loans, US commercial banks
+  sensitivity_anchor: CORCACBS.csv  # the same for all consumer loans, credit cards included
+  unemployment: UNRATE.csv        # civilian unemployment rate, monthly
+  base_years: [2012, 2014]        # an anchor's ratio is to its mean over these years
+  relation_years: [1985, 2019]    # charge-offs on unemployment, for 2020 as unemployment implies
+  scenarios:                      # where the market's first issue month (2014-04) moves
+    as_it_happened: {label: "2014-2017 as it happened", first_issue: "2014-04"}
+    crisis_2009: {label: "2009 credit crisis", first_issue: "2008-04"}
+    shock_2020: {label: "2020 shock", first_issue: "2019-04"}
+    rates_2022: {label: "2022-2025 rate rise", first_issue: "2022-04"}
+  funding_files: [treasury_par_yield_curve_2008.csv, treasury_par_yield_curve_2019.csv, treasury_par_yield_curve_2022.csv]
+  correlation_pd_months: 12       # the PD that sets each loan's Basel asset correlation
+  planted_truth:
+    n_loans: 60000
+    min_expected_defaults: 50     # calendar months tested: at least this many defaults expected
+    proportional_peak: 2.5        # planted path 1 + (peak - 1) b(c), b a bump of height 1
+    one_factor_peak: 1.2          # planted path peak b(c), in standard deviations
+    bump_width_months: 8
+  tolerance:
+    target_rel_max: 1.0e-6        # each month's default rate of exposure against its target
+    break_even_abs_max: 1.0e-9    # the neutral generator's break-even rates against Stage 5's
+    z_max: 4.0                    # planted path: every month within this many standard errors,
+    family_error: 0.05            # or within the Bonferroni bound over the months, if larger
 
 split:
   date_column: issue_d
@@ -265,11 +582,16 @@ evaluation:
     term: {column: term, label: "Term"}
 
 decision:
-  # ALL values below are HYPOTHETICAL assumptions for illustration. They are NOT
-  # estimated, validated or regulatory parameters.
-  lgd: 0.85                    # loss given default (fraction of exposure)
-  ead_fraction: 1.0            # exposure at default as a fraction of loan_amnt
-  profit_rate_good_loan: 0.12  # lifetime net margin on a repaid loan (fraction of loan_amnt)
+  # LGD and exposure at default are MEASURED in Stage 5 on the 70,830 charged-off loans of
+  # 2012-2014 (reports/stages/05_loss_pricing.md), as ratios of sums because the simulation
+  # multiplies them by dollar volumes: loss over exposure 0.889, exposure over the amount
+  # lent 0.647 (per-loan means 0.890 and 0.631). Undiscounted, and one value for every grade
+  # and term, though the exposure share runs from 51% (grade A) to 79% (grade G).
+  # The margin, the cut-off grid, the sensitivity grids and the risk buckets are HYPOTHETICAL
+  # illustrations. None of these values is validated or regulatory.
+  lgd: 0.89                    # loss given default (fraction of exposure), measured
+  ead_fraction: 0.65           # exposure at default as a fraction of loan_amnt, measured
+  profit_rate_good_loan: 0.12  # lifetime net margin on a repaid loan (fraction of loan_amnt), hypothetical
   threshold_grid: [0.05, 0.075, 0.10, 0.125, 0.15, 0.175, 0.20, 0.25, 0.30, 0.35, 0.40, 0.50]
   sensitivity:
     lgd: [0.60, 0.75, 0.85, 0.95]

@@ -209,24 +209,29 @@ def bias_paragraph(r: Mapping[str, Any]) -> str:
 
     return (
         f"{int(real['n_unresolved_added']):,} loans issued in the test window were excluded as "
-        f"unresolved (concentrated in 2014 60-month vintages). They are survivors at the snapshot, "
-        f"so excluding them enriches the remaining 60-month loans with charge-offs. Scoring them "
-        f"with the selected model ({sel}) and adding them back:\n\n"
-        f"* realistic labelling (Current/Grace repaid, Late adverse): ROC-AUC **{real['roc_auc']:.4f}** "
-        f"(reported {rep['roc_auc']:.4f}); adverse prevalence {real['prevalence']:.4f} vs mean "
-        f"calibrated prediction {real['mean_predicted']:.4f}; 60-month loans: observed "
+        f"unresolved (concentrated in 2014 60-month vintages); their true outcomes are unknown. "
+        f"They are survivors at the snapshot, so excluding them enriches the remaining 60-month "
+        f"loans with charge-offs. Scoring them with the selected model ({sel}) and adding them "
+        f"back under **assumed** labels (hypothetical scenarios, not observed outcomes):\n\n"
+        f"* assumed: Current/Grace repaid, Late adverse - ROC-AUC **{real['roc_auc']:.4f}** "
+        f"(reported {rep['roc_auc']:.4f}); scenario adverse rate {real['prevalence']:.4f} vs mean "
+        f"calibrated prediction {real['mean_predicted']:.4f}; 60-month loans: scenario rate "
         f"{real['prevalence_60m']:.4f} vs predicted {real['mean_predicted_60m']:.4f};\n"
-        f"* all unresolved repaid: ROC-AUC {allrep['roc_auc']:.4f};\n"
+        f"* assumed: all unresolved repaid - ROC-AUC {allrep['roc_auc']:.4f};\n"
         f"* extreme bound (all unresolved adverse - implausible): ROC-AUC {ext['roc_auc']:.4f}.\n\n"
-        f"On fully resolved 36-month loans (no exclusion bias) the ROC-AUC is **{s36['roc_auc']:.4f}** "
-        f"with mean prediction {s36['mean_predicted']:.4f} vs observed {s36['prevalence']:.4f}.\n\n"
-        f"**Interpretation:** the reported test ROC-AUC ({rep['roc_auc']:.4f}) is optimistic; a "
-        f"realistic estimate is about {real['roc_auc']:.3f}. On the reported test set 60-month loans "
-        f"appear {_direction(rep['prevalence_60m'], rep['mean_predicted_60m'])} "
-        f"(observed {rep['prevalence_60m']:.3f} vs predicted {rep['mean_predicted_60m']:.3f}); with "
-        f"realistic labels they are {_direction(real['prevalence_60m'], real['mean_predicted_60m'])} "
-        f"(observed {real['prevalence_60m']:.3f} vs predicted {real['mean_predicted_60m']:.3f}). "
-        f"The calibrator was fitted on 2014 Q2, which shares the same exclusion bias."
+        f"On fully resolved 36-month loans (no exclusion bias, observed outcomes) the ROC-AUC is "
+        f"**{s36['roc_auc']:.4f}** with mean prediction {s36['mean_predicted']:.4f} vs observed "
+        f"{s36['prevalence']:.4f}.\n\n"
+        f"**Interpretation:** the reported test ROC-AUC ({rep['roc_auc']:.4f}) is likely optimistic: "
+        f"both plausible scenarios give lower values ({allrep['roc_auc']:.3f}-{real['roc_auc']:.3f}); "
+        f"only the implausible all-adverse bound is higher. The true value cannot be computed from "
+        f"this snapshot. On the reported test set 60-month loans appear "
+        f"{_direction(rep['prevalence_60m'], rep['mean_predicted_60m'])} (observed "
+        f"{rep['prevalence_60m']:.3f} vs predicted {rep['mean_predicted_60m']:.3f}); under the "
+        f"assumed scenario they would be "
+        f"{_direction(real['prevalence_60m'], real['mean_predicted_60m'])} (scenario rate "
+        f"{real['prevalence_60m']:.3f} vs predicted {real['mean_predicted_60m']:.3f}). The "
+        f"calibrator was fitted on 2014 Q2, which shares the same exclusion bias."
     )
 
 
@@ -303,6 +308,25 @@ def _ci_table(ci: pd.DataFrame) -> pd.DataFrame:
     ci = ci.copy()
     ci["95% CI"] = ci.apply(lambda r: f"[{r['lower']:.4f}, {r['upper']:.4f}]", axis=1)
     return ci[["model", "metric", "point", "95% CI", "reps"]]
+
+
+def decision_assumptions_text(summ: Mapping[str, Any]) -> str:
+    """The decision simulation's inputs, saying which are measured and which hypothetical.
+
+    Results saved before Stage 9 carry no record of which inputs were measured, so all of
+    their inputs are described as hypothetical, as they then were.
+    """
+    a = summ["decision_assumptions"]
+    be = f"Break-even PD under these values = {summ['decision_breakeven_pd']:.3f}."
+    if not summ.get("decision_measured_inputs"):
+        return f"Assumptions (**hypothetical, not estimated**): {a}.\n{be}"
+    return (
+        f"LGD {a['lgd']:.2f} of the exposure, and exposure at default {a['ead_fraction']:.2f} "
+        "of the amount lent, as measured in Stage 5 on the charged-off loans of 2012-2014 "
+        "(undiscounted; one value for every loan, though the exposure share rises from grade A "
+        f"to grade G). The lifetime margin of {a['profit_rate_good_loan']:.2f} of the amount "
+        f"lent on a repaid loan is **hypothetical**.\n{be}"
+    )
 
 
 def write_evaluation_summary(path: Path, results: Mapping[str, Mapping[str, Any]]) -> Path:
@@ -431,10 +455,9 @@ fairness; groups flagged `small_sample` have fewer than 200 loans.
 
 {seg_md}
 
-### Hypothetical decision simulation (selected model)
+### Decision simulation (selected model)
 
-Assumptions (**hypothetical, not estimated**): {summ["decision_assumptions"]}.
-Break-even PD under these assumptions = {summ["decision_breakeven_pd"]:.3f}.
+{decision_assumptions_text(summ)}
 
 {md_table(dec)}
 
@@ -475,6 +498,29 @@ fixed-horizon (e.g. 12-month) probability of default.
 
 
 # ------------------------------------------------------------------ model card
+def term_paragraph(r: Mapping[str, Any], overall_auc: float) -> str:
+    """How much of the ranking comes from the loan's term (Build Record, W5)."""
+    seg = r.get("segment_performance")
+    rows = seg[seg["segment"] == "term"] if seg is not None and not seg.empty else None
+    if rows is None or len(rows) < 2:
+        return ""
+    within = "; ".join(
+        f"{g}: Gini {2 * a - 1:.3f} on {n:,} loans, {rate:.1%} charged off"
+        for g, a, n, rate in zip(
+            rows["group"], rows["roc_auc"], rows["n"], rows["observed_adverse_rate"], strict=True
+        )
+    )
+    return (
+        f"**Term.** The test Gini of {2 * overall_auc - 1:.3f} (2 x ROC-AUC - 1) includes the "
+        "effect of the loan's term, which is one of the inputs and goes with a very different "
+        f"rate of charge-off. Within each term the ranking is weaker ({within}). This model "
+        "predicts the lifetime outcome of resolved loans, not a PD over a fixed horizon: its "
+        "ranking on default within 12, 24 and 36 months is in "
+        "[stages/00_foundations.md](stages/00_foundations.md), and the PD models on default "
+        "within 12 months are in [stages/02_pd_models.md](stages/02_pd_models.md).\n"
+    )
+
+
 def write_model_card(path: Path, results: Mapping[str, Mapping[str, Any]], primary: str) -> Path:
     r = results[primary]
     meta, summ = r["metadata"], r["summary"]
@@ -541,8 +587,12 @@ def write_model_card(path: Path, results: Mapping[str, Mapping[str, Any]], prima
   (reject-inference / selection bias).
 * **Positive class:** `Charged Off` or `Default`. **Negative:** `Fully Paid`.
   **Excluded:** `Current`, `In Grace Period`, `Late (16-30 days)`, `Late (31-120 days)`.
-* **Horizon:** loan lifetime as observed at the snapshot. No charge-off date is available,
-  so a fixed-horizon PD cannot be constructed. 60-month loans issued in 2014 are partly
+* **Horizon:** loan lifetime as observed at the snapshot. This model does not predict a
+  fixed-horizon PD. The export has no charge-off date, but the payment record dates
+  each default, so default within 12, 24 and 36 months is built for all loans in
+  `reports/stages/00_foundations.md`. Stage 2 fits PD models on default within 12 months
+  (`reports/stages/02_pd_models.md`); they are not part of this card.
+  60-month loans issued in 2014 are partly
   unresolved; excluding them enriches those vintages with charge-offs (see below).
 
 ## Metrics (out-of-time test, {summ["test_period"][0]} to {summ["test_period"][1]})
@@ -555,9 +605,10 @@ def write_model_card(path: Path, results: Mapping[str, Mapping[str, Any]], prima
 | Log loss | {sel_row["log_loss"]:.4f} | {dummy_row["log_loss"]:.4f} |
 | Expected calibration error | {sel_row["ece"]:.4f} | {dummy_row["ece"]:.4f} |
 | Prevalence | {sel_row["prevalence"]:.4f} | {dummy_row["prevalence"]:.4f} |
-| ROC-AUC incl. excluded unresolved loans (realistic labels) | {real_auc} | - |
+| ROC-AUC incl. excluded unresolved loans (assumed scenario: Current/Grace repaid, Late adverse; not observed) | {real_auc} | - |
 | ROC-AUC on fully resolved 36-month loans | {auc36} | - |
 
+{term_paragraph(r, float(sel_row["roc_auc"]))}
 **Headline caveat.** {bias_paragraph(r)}
 
 Threshold {sel_row["threshold"]:.3f} (chosen on the calibration split): precision

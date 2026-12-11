@@ -84,8 +84,9 @@ LIMIT 15;
 
 -- name: realized_loss_charged_off
 -- Empirical net principal loss on charged-off loans, from outcome fields.
--- Shown as a descriptive reference for the hypothetical LGD assumption; the
--- decision simulator does NOT estimate LGD from it.
+-- Ratios of sums, as in Stage 5 (src/creditiq/risk/lgd.py), here on the loans the file
+-- marks charged off. The decision simulation takes its LGD and exposure from Stage 5's
+-- measurement, set in config/config.yaml (decision), not from this query.
 SELECT
     COUNT(*) AS n_charged_off,
     ROUND(SUM(funded_amnt) / 1e6, 2) AS funded_musd,

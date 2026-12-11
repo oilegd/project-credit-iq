@@ -1,9 +1,12 @@
-"""Hypothetical risk-based decision simulation.
+"""Risk-based decision simulation.
 
-IMPORTANT: LGD, EAD and profit parameters are user-supplied *hypothetical*
-assumptions, not estimates. The observed label (charged off over the loan's life)
-is not a validated regulatory default definition. This is an educational
-simulation, not an automated credit-approval system.
+The pipeline takes its values from the ``decision`` section of the configuration: an LGD
+and an exposure at default measured in Stage 5 on the charged-off loans (undiscounted, one
+value for every loan), and a *hypothetical* margin on a repaid loan. The defaults of
+``DecisionAssumptions`` are the illustrative values of the original pipeline and are used
+only when no configuration is given. The observed label (charged off over the loan's life)
+is not a validated regulatory default definition. This is an educational simulation, not
+an automated credit-approval system.
 """
 
 from __future__ import annotations

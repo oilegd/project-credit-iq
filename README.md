@@ -1,295 +1,302 @@
-# CreditIQ: Explainable Credit Risk Scoring & Decision Intelligence
+# CreditIQ: credit risk from default to price
 
-**Lending Club 2012-2014 · leakage-controlled · out-of-time validated · calibrated · SHAP / LIME / PFI · topological data analysis**
+**Lending Club loans issued 2012-2014 · default and prepayment as competing risks · PD, LGD,
+exposure, expected loss and break-even rates · four PD models compared · every method checked
+first on simulated loans with a known answer**
 
 > **Educational portfolio project.** Nothing in this repository is validated or approved for
-> real-world lending decisions. Model scores are *not* regulatory probabilities of default.
+> real-world lending decisions. Scores are not regulatory probabilities of default.
 
-CreditIQ is an end-to-end, reproducible credit-risk system: data validation → target
-definition → feature-availability (leakage) audit → feature engineering → Dummy / Logistic
-Regression / LightGBM → probability calibration → out-of-time evaluation with uncertainty and
-bias bounds → SHAP, LIME and permutation importance → topological data analysis (Mapper,
-persistent homology) → segment analysis → a *hypothetical* decision simulation → an
-interactive Streamlit dashboard. Every number in this README was produced by the pipeline on
-the real dataset; the full, generated results are in
-[`reports/evaluation_summary.md`](reports/evaluation_summary.md).
+CreditIQ follows a consumer loan from the application to the rate a lender would need to charge
+for it, on the 423,810 Lending Club loans issued from 2012 to 2014. It asks when loans default
+or are repaid early, how much model complexity buys, what a default costs, which rate covers
+that cost and the funding, what a better model is worth when lenders compete, and what the same
+loans would have done in 2009, 2020 and 2022. Every figure below was produced by the pipeline;
+figures that come from simulated loans or scenarios are marked *(synthetic)*.
+
+* How it was built, with every choice, input, test and open warning:
+  [docs/BUILD_RECORD.md](docs/BUILD_RECORD.md). The plan it follows:
+  [docs/CREDITIQ_BUILD_PLAN.md](docs/CREDITIQ_BUILD_PLAN.md).
+* One report per stage, written by the stage's script: [reports/stages/](reports/stages).
+
+**Repository:** <https://github.com/oilegd/project-credit-iq> · **Live demo:** not
+deployed yet (see [Deployment](#10-deployment-streamlit-community-cloud)).
 
 ---
 
-## 1. Project overview
+## 1. What it finds
 
-| Component | Where |
+**When loans end.** Of the 36-month loans issued in 2012-2013, 12.3% defaulted within the term,
+54.0% were repaid early and 27.1% ran to maturity. Early repayment is a competing exit, not
+censoring: treating it as censoring (one minus Kaplan-Meier) puts the share of these loans
+defaulting within the term at 17.6% instead of 12.3%.
+([Stage 4](reports/stages/04_survival.md))
+
+**What model complexity buys.** On default within 12 months, the loans issued in the second
+half of 2014 are ranked at a Gini of 0.281 by a points scorecard, 0.316 by an explainable
+boosting machine, 0.319 by gradient boosting with monotone constraints and 0.318 by a neural
+network. The three non-linear models lie within 0.003 of each other; the scorecard is 0.037
+behind (0.032 to 0.046). The selection rule chose the monotone boosting after it was amended,
+once the test split had been scored, to require that a model respect declared directions of
+effect; the rule as first registered had chosen the explainable boosting machine (W16).
+Calibrated on 2014 Q2, the chosen model's mean 12-month PD on the test loans is 3.05% against
+3.20% observed.
+([Stage 2](reports/stages/02_pd_models.md))
+
+**What a default costs.** On average a charged-off loan still owed 63.1% of the amount lent,
+and 89.0% of that was lost. Neither the grade nor the applicant's details predict the loss
+out of time (R² of -0.002 and +0.004), so one mean is used.
+([Stage 5](reports/stages/05_loss_pricing.md))
+
+**Which rate breaks even.** The break-even rate makes a loan's expected cash, after defaults,
+the 1% servicing fee and discounting on the Treasury curve of its issue month, equal to the
+amount lent. For 2014 loans the default and prepayment hazards put it at 4.55% for grade A to
+12.18% for grade G, against 7.48% to 25.87% charged. The 36-month loans of 2014 have all
+ended: after the fee and funding they returned +5.9 to +8.0 per 100 lent in every grade. The
+hazards separate the grades less than the outcomes did (8.5% to 21.0% expected to default,
+5.1% to 35.8% did), so the break-even rates by grade are not a reliable guide.
+([Stage 5](reports/stages/05_loss_pricing.md))
+
+**Why the models score as they do.** Exact Shapley values over seven groups of inputs put
+recent credit inquiries first in all four models. The scorecard and the monotone boosting
+never move against a declared direction; the explainable boosting machine does on five
+inputs. A tree of depth 3 reproduces 41% of the variation in the chosen model's log-odds.
+([Stage 3](reports/stages/03_explanations.md))
+
+**What a better model is worth.** Two lenders price the 36-month loans of April to December
+2014 ($1,599m), each quoting its break-even rate plus a margin. They find no stable pair of
+margins: undercutting runs down to about 1%, then one retreats and the cycle starts again.
+With margins held at 2%, a challenger whose model ranks 0.041 worse in Gini than lender B's
+earns $6.1m less than a copy of B would, about $1.5m for each 0.01 of Gini. The loans each
+lender wins fall short of what it expected by more than when it lends alone: the winner's
+curse, 0.42 and 0.24 per 100 lent.
+([Stage 6](reports/stages/06_pricing_game.md))
+
+**A synthetic twin of the file** *(synthetic)*. 423,810 loans drawn from 18 Gaussian copulas
+keep every column within 0.021 of the real loans they were fitted on. Trained on the twin, the
+Stage 2 model ranks held-out real loans 0.044 lower in Gini than when trained on real loans.
+No twin loan copies a real one. One check fails: refitted on the twin, one of 3,650 copula
+correlations lies 4.69 standard errors from its planted value, against a limit of 4.35 (open
+question Q2). ([Stage 7](reports/stages/07_synthetic_twin.md))
+
+**Volatile years** *(synthetic)*. The same loans are moved to other years. Their default
+hazards follow the US banks' charge-off rate on consumer loans other than credit cards, and
+their funding follows the Treasury curve of the new year.
+* Moved to 2008-2011, as the charge-off rate peaks at 3.79 times its 2012-2014 level, 28% of
+  the loans default instead of 12%. At the rates charged in 2014 the book loses 5.1 per 100
+  lent instead of earning 5.8.
+* A proportional rule and a one-factor model with the Basel retail correlation agree on the
+  book but not on the grades. Grade A loses most under both, because its rate was only 1.3
+  points above its break-even rate.
+* In the 2022 rate rise, funding at 3.56% instead of 0.93% takes 4.11 per 100 lent from the
+  book's value and the higher defaults 1.43.
+* Checked against 2014-2017 as it happened, the bridge from the bank series to this
+  portfolio fails: the bank series fell while these loans defaulted more than the calm model
+  expected.
+
+([Stage 8](reports/stages/08_volatile_years.md))
+
+## 2. The pipeline
+
+Each stage answers one question, is checked on simulated loans with a known answer, and
+writes one report.
+
+| Stage | Question | Method | Report |
+| --- | --- | --- | --- |
+| 0 Foundations | When does each loan default or end? | Default dated at 90 days past due by counting the instalments paid; default within 12, 24 and 36 months for every loan; a loan-month panel | [00](reports/stages/00_foundations.md) |
+| 1 Simulator | Do the methods recover a known truth? | Loans in the file's own format with planted default and prepayment hazards, LGD and faults | [01](reports/stages/01_simulator.md) |
+| 2 PD models | How much does model complexity buy? | Weight-of-evidence scorecard, explainable boosting machine, LightGBM with monotone constraints, neural network; one selection rule; calibration | [02](reports/stages/02_pd_models.md) |
+| 4 Competing risks | When do loans default or prepay, and what PD follows for each horizon? | Aalen-Johansen cumulative incidence; a discrete-time multinomial-logit hazard model; PD term structures | [04](reports/stages/04_survival.md) |
+| 5 Loss, price, cash | What does a loan cost, which rate breaks even, when does the cash come back? | Realised LGD and exposure; expected loss from the hazards; break-even rate on the Treasury curve; cash-flow profile and average life | [05](reports/stages/05_loss_pricing.md) |
+| 3 Explanations | Do the four models agree on why? | Exact Shapley values by input group, accumulated local effects, individual conditional expectation, surrogate trees | [03](reports/stages/03_explanations.md) |
+| 6 Pricing game | What is a better model worth when lenders compete? | Two lenders quoting break-even plus a margin; stable pairs of margins, best replies, winner's curse | [06](reports/stages/06_pricing_game.md) |
+| 7 Synthetic twin | Can data behave like the loans without containing any of them? | Gaussian copulas by term, issue year and delinquency record; fidelity, utility and privacy checks | [07](reports/stages/07_synthetic_twin.md) |
+| 8 Volatile years | What would 2009, 2020 and 2022 have done to this portfolio? | Calendar factor anchored to bank charge-off rates; proportional and one-factor generators; funding of the year | [08](reports/stages/08_volatile_years.md) |
+| 9 Close-out | Does the pipeline rebuild, does every number have a rule or a source, is every open limit listed? | SHA-256 of every output after two runs; the input register against the configuration; open items read from the Build Record | [09](reports/stages/09_close_out.md) |
+
+Stages are numbered by the plan and were built in the order shown: the chain from data to
+price first, explanations once the models were final.
+
+## 3. How the work is checked
+
+| Check | What it means here |
 | --- | --- |
-| Python package (`creditiq`) | [`src/creditiq/`](src/creditiq) |
-| Configuration (paths, target, splits, feature catalogue, models, explainability, TDA, decision assumptions) | [`config/config.yaml`](config/config.yaml) |
-| Command-line pipeline | [`scripts/`](scripts) |
-| DuckDB SQL analytics | [`sql/`](sql) |
-| Notebooks 01-08 (thin layers over the package) | [`notebooks/`](notebooks) |
-| Streamlit dashboard (8 pages) | [`app/streamlit_app.py`](app/streamlit_app.py) |
-| Reports: data dictionary, leakage audit, model card, evaluation summary | [`reports/`](reports) |
-| Tests (synthetic fixtures only) + CI | [`tests/`](tests), [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| Planted truth | Each estimator runs on simulated loans whose answer is known and must recover it within 4 standard errors, or within the Bonferroni bound when many values are tested at once. |
+| Out of time | Models are fitted on loans issued in 2012-2013, tuned on 2014 Q1, chosen and calibrated on 2014 Q2, and tested on 2014 Q3 and Q4, with intervals from a bootstrap over issue months. |
+| No leakage | Every column of the file is classed by when it is known; outcome fields are refused by a hard-coded list. |
+| Inputs registered | Every configuration value a stage uses has a rule or a source in [config/input_register.yaml](config/input_register.yaml); a test fails if a registered value differs from the configuration or a number in a registered section has no entry. |
+| Rebuild | Each stage run twice gives files with the same SHA-256 hash, apart from the exceptions stated in the Build Record. |
+| Warnings | Every known limit is numbered in the Build Record (section 5) and stays there, open or closed with its reason. |
 
-## 2. Business problem
+Choices made during the build are listed in the Build Record (section 2) and await the
+analyst's confirmation.
 
-A lender must decide, at application time, whether (and at what risk) to extend credit. The
-model estimates the probability that a loan ends in an **adverse outcome** using only
-information available at that point. Explanations show *why* a score is high, topological
-maps show *where* in the applicant space the model is weak, and a separate simulation shows
-how scores *could* inform cut-offs under explicit, hypothetical economics.
+## 4. Data
 
-## 3. Dataset source and licensing notes
-
-* **Source:** Sharar, M. Labib (2021). *12_13_14 Excel.xlsx*. figshare. Dataset.
-  <https://doi.org/10.6084/m9.figshare.15074250.v1> - one sheet (`2012_13_14`),
-  423,810 loans x 51 columns, ~125 MB. Original publisher of the loan records: Lending Club.
+* **Loans:** Sharar, M. Labib (2021). *12_13_14 Excel.xlsx*. figshare. Dataset.
+  <https://doi.org/10.6084/m9.figshare.15074250.v1>: one sheet (`2012_13_14`), 423,810 loans
+  x 51 columns, ~125 MB. Original publisher of the loan records: Lending Club.
 * **Stated licence on Figshare:** CC0 1.0. A Figshare licence covers the uploader's
-  contribution; it does **not** necessarily extinguish rights or terms attached by the
-  original publisher (Lending Club). Treat upstream terms as potentially applicable.
+  contribution; it does **not** necessarily extinguish rights or terms attached by the original
+  publisher (Lending Club). Treat upstream terms as potentially applicable.
 * **Verification:** the local file's MD5 `244d12efa7b8c845263bf26b0d49ae7f` equals Figshare's
   published `computed_md5` (recorded in [`reports/data_dictionary.md`](reports/data_dictionary.md)).
-* **Provenance caveat:** the Figshare description says "funded and matured loans", but the
-  file contains 12,536 loans that were still `Current`, `Late` or `In Grace Period` at the
-  snapshot (about March 2019).
-* **Never committed:** raw, interim and processed data, TDA point clouds, trained model
-  artifacts and metric tables are git-ignored. The repository does not use Git LFS. The MIT
-  [`LICENSE`](LICENSE) covers only original code.
+* **Provenance caveat:** the Figshare description says "funded and matured loans", but the file
+  contains 12,536 loans that were still `Current`, `Late` or `In Grace Period` at the snapshot
+  (about March 2019).
+* **Public series** in [`data/external/`](data/external): US Treasury par yield curves and
+  FRED series (bank charge-off rates, unemployment), with sources and retrieval dates in
+  [`data/external/SOURCES.md`](data/external/SOURCES.md).
+* **Never committed:** raw, interim and processed data, the synthetic twin, trained models and
+  metric files are git-ignored. The MIT [`LICENSE`](LICENSE) covers only original code.
 
-## 4. Modelling assumptions
+## 5. Running it
 
-| Item | Decision |
-| --- | --- |
-| Prediction point | Underwriting of a new application. Application dates are absent; `issue_d` (issue month) is the closest proxy. |
-| Eligible population | Funded Lending Club loans issued 2012-01 to 2014-12 with a **resolved** status at the snapshot. |
-| Positive (adverse) | `Charged Off` (70,829) or `Default` (1). |
-| Negative | `Fully Paid` (340,444). |
-| Excluded | `Current` (11,925), `In Grace Period` (201), `Late (16-30 days)` (73), `Late (31-120 days)` (337) - unresolved, *not* treated as good. |
-| Outcome horizon | Loan lifetime as observed at the snapshot. The export has **no charge-off date**, so a fixed-horizon (e.g. 12-month) PD cannot be built; this is a retrospective loan-outcome model, not a production PD. |
-| Selection bias | Only approved, funded loans are observed (no rejected applicants). |
-| Exclusion bias | All 36-month loans resolved, but 3%-24% of 60-month loans issued in 2014 were unresolved. Excluded loans are *survivors*, so excluding them enriches 2014 60-month loans with charge-offs. The pipeline scores them and reports bounds (section 12). |
-
-## 5. Repository architecture
-
-```
-config/config.yaml        single source of truth
-src/creditiq/
-  config.py, cli.py       config, project root, logging; shared script helpers (--synthetic isolation)
-  data/                   load (CSV/Excel/Parquet + cache) · validate · clean · target · split · pipeline · synthetic
-  features/               build_features (stateless engineering + train-only preprocessors) · leakage_checks
-  models/                 train (bounded grids, tie-break) · calibrate · evaluate · evaluation_run (bounds, score bins) · predict · artifacts
-  explainability/         shap_analysis · lime_tabular · permutation (single + grouped) · suite (agreement)
-  tda/                    mapper · lenses · persistence · point_cloud · insights · build
-  risk/                   decision_analysis (EL, cut-offs, sensitivity, buckets) · segments
-  analytics/              duckdb_queries (named-query runner for sql/*.sql)
-  reporting/              figures (static) · interactive (Altair) · markdown writers · results loader
-scripts/                  inspect_data → prepare_data → train_model → evaluate_model → generate_reports
-app/streamlit_app.py      dashboard (reads saved artifacts and local samples only; never trains)
-```
-
-## 6. Installation (Windows PowerShell)
-
-Requires Python **3.11 or 3.12**. Using [uv](https://docs.astral.sh/uv/) (or plain `venv`):
+Requires Python **3.11 or 3.12**. In Windows PowerShell, from the repository root:
 
 ```powershell
-# from the repository root
-uv venv --python 3.12 .venv            # or: py -3.12 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-uv pip install -e ".[dev,tda]"         # or: python -m pip install -e ".[dev,tda]"
+python -m pip install -e ".[dev,tda,models]"
 ```
 
-The optional `tda` extra installs `ripser` for H1 (loop) persistence; everything else works
-without it. Exact validated versions: [`requirements.txt`](requirements.txt).
-macOS/Linux: `source .venv/bin/activate`; all other commands are identical.
+The `models` extra (interpret-core and torch) is needed only for the explainable boosting
+machine and the neural network of Stage 2. Exact versions used:
+[`requirements.txt`](requirements.txt).
 
-## 7. Data placement
-
-Place the workbook at **`data/raw/12_13_14 Excel.xlsx`** (path configurable via
-`paths.raw_file`), downloaded from the Figshare DOI above. If a file at that path is a Git LFS
-*pointer* instead of the real workbook, ingestion fails with an explicit message.
-
-## 8. Data preparation
+Place the workbook at **`data/raw/12_13_14 Excel.xlsx`** (configurable via `paths.raw_file`).
+Then run, one line at a time:
 
 ```powershell
-python scripts/inspect_data.py
-python scripts/prepare_data.py
-```
-
-The first run parses the Excel file (~4-5 minutes) and caches it as Parquet; later runs take
-seconds. `prepare_data.py` writes `reports/leakage_audit.md` and aggregate SQL outputs.
-
-## 9. Training
-
-```powershell
+python scripts/inspect_data.py          # parses the workbook once and caches it
+python scripts/prepare_data.py          # cleaning, leakage audit, SQL summaries
 python scripts/train_model.py --feature-set all
-```
-
-## 10. Evaluation, explanations, TDA and reports
-
-Run each command on its own line:
-
-```powershell
 python scripts/evaluate_model.py --feature-set all
-python scripts/generate_reports.py
+python scripts/generate_reports.py      # the original model's reports (section 8)
+python scripts/build_horizon_data.py    # Stage 0
+python scripts/run_planted_truth.py     # Stage 1
+python scripts/build_pd_models.py       # Stage 2
+python scripts/build_survival.py        # Stage 4
+python scripts/build_loss_pricing.py    # Stage 5
+python scripts/build_explanations.py    # Stage 3
+python scripts/build_pricing_game.py    # Stage 6
+python scripts/build_volatile_years.py  # Stage 8
+python scripts/build_twin.py            # Stage 7
 python -m pytest
-python -m ruff check .
-python -m ruff format --check .
 ```
 
-`evaluate_model.py` uses the untouched out-of-time test set (bootstrap CIs, unresolved-loan
-bounds, segments, decision analysis). `generate_reports.py` computes SHAP, single and grouped
-permutation importance and LIME for both models, builds the TDA point clouds and figures, and
-regenerates all Markdown reports (~4 minutes on a laptop).
+With GNU make, `make pipeline` runs the same sequence. The twin comes last: its script stops
+with an error after writing its outputs while the copula check fails (warning W34, question
+Q2). The scripts of Stages 2 to 8 also take `--report-only`, which rewrites the report from
+the saved metrics file. The tests run on simulated loans; the reconciliation with the real
+file runs only where the file is present.
 
-Synthetic demo (no real data needed; every output isolated under `data/synthetic/`): run the
-same scripts with `--synthetic`, e.g. `python scripts/inspect_data.py --synthetic`.
-
-## 11. Streamlit dashboard
+To check that the pipeline rebuilds identically, run it twice and take a manifest of every
+output after each run:
 
 ```powershell
-streamlit run app/streamlit_app.py
+make pipeline; python scripts/close_out.py --manifest run1
+make pipeline; python scripts/close_out.py --manifest run2 --compare run1 run2
 ```
 
-| Page | What it offers |
-| --- | --- |
-| 🏠 Overview | KPIs vs the dummy baseline, the headline-AUC caveat, out-of-time timeline, data funnel |
-| 📊 Portfolio Analysis | Interactive vintage curves, unresolved share, segment explorer, risk gradients |
-| 📈 Model Performance | ROC/PR (legend highlighting), reliability, **threshold explorer** (live confusion matrix), robustness incl. bias bounds, segments |
-| 🔍 Explainability | SHAP (signed, raw-aggregated, dependence), single + grouped PFI by metric, global LIME with fidelity, SHAP-PFI-LIME agreement |
-| 🎯 Risk Prediction | Grouped input form → calibrated PD, risk bucket, SHAP, LIME (with stability check), what-if (ICE) curves |
-| 💼 Decision Simulation | Adjustable LGD/EAD/margin/cut-off, net value and approval curves, break-even PD, bucket calibration |
-| 🕸️ Topology (TDA) | Interactive Mapper graph (lens, resolution, overlap, scale; zoom/pan/click-to-inspect), PCA view, persistence diagrams and barcodes, evidence-based improvement ideas, stability across resolutions |
-| 📚 Model Documentation | Model card, leakage audit, evaluation summary, data dictionary, methodology |
+`scripts/close_out.py` writes [reports/stages/09_close_out.md](reports/stages/09_close_out.md):
+the files that differ, the input register checked against the configuration, and the
+warnings, choices and questions still open in the Build Record.
 
-The app never trains; it caches saved artifacts, aggregate tables and the local TDA samples,
-and shows a setup message instead of predictions when artifacts are missing.
+## 6. Limits
 
-## 12. Model comparison results (measured)
+The full list, with the status of each, is in the Build Record (section 5). The main ones:
 
-Out-of-time **test** set: loans issued 2014-07 to 2014-12, n = 123,634, adverse prevalence
-19.12%. Train 2012-01 to 2013-12 (n = 188,171); validation 2014 Q1 (47,013); calibration
-2014 Q2 (52,456). Selection, calibration and thresholds never used the test set (verified by
-retraining with scrambled test labels and perturbed test features: bit-identical artifacts).
+* **Approved loans only.** Rejected applicants are not in the file, so every model describes
+  the borrowers Lending Club funded.
+* **Calm years.** The loans were issued in 2012-2014, and the hazard models give every issue
+  date the default level of 2012-2013. The 2014 loans defaulted more: within 36 months, 1.02
+  to 1.13 times what the models expected, by issue quarter (W18).
+* **The default date is derived.** The export has no charge-off date or payment history; the
+  date is counted from the principal repaid, and only charged-off loans are defaults (W1).
+* **Loss is undiscounted.** The timing of recoveries is not in the file (Stage 5).
+* **Scenarios are assumptions.** Stage 8 carries a bank series over to a marketplace lender,
+  and that bridge failed the one period it can be checked on (W35). Prepayment, recoveries and
+  the borrower mix are held at their observed values (W39).
+* **The twin stays local.** Whether data derived from the Lending Club file may be passed on
+  is not settled (Stage 7, P53).
+* **Not validated for use.** No model here is a regulatory PD, an IFRS 9, CECL or Basel
+  parameter, or a source of adverse-action reasons.
 
-| Feature set | Model | Test ROC-AUC [95% CI] | **Incl. excluded loans (realistic)** | 36-month only | PR-AUC | Brier |
-| --- | --- | --- | --- | --- | --- | --- |
-| - | Dummy (prior) | 0.500 | - | - | 0.191 | 0.1558 |
-| applicant | Logistic regression | 0.695 [0.692, 0.699] | 0.670 | 0.647 | 0.348 | 0.1426 |
-| **applicant** | **LightGBM - selected** | **0.698 [0.695, 0.702]** | **0.674** | **0.653** | **0.350** | **0.1423** |
-| origination | Logistic regression | 0.712 [0.708, 0.715] | 0.692 | 0.675 | 0.354 | 0.1409 |
-| origination | LightGBM - selected | 0.715 [0.711, 0.719] | 0.697 | 0.681 | 0.364 | 0.1404 |
+## 7. Repository layout
 
-How to read this:
+```
+config/config.yaml          every setting; config/input_register.yaml gives each number's rule or source
+src/creditiq/
+  data/                     load · validate · clean · target · split · panel (loan-months) · simulator · exit_evidence
+  features/                 build_features · leakage_checks · collinearity
+  models/                   train · calibrate · evaluate · pd_models · scorecard · mlp · predict · artifacts
+  survival/                 nonparametric (Kaplan-Meier, Aalen-Johansen) · mnlogit · hazard · term_structure · recovery
+  risk/                     lgd · expected_loss · cashflows · funding · pricing · realised · competition · decision_analysis · segments
+  explainability/           shapley_exact · ale · surrogate · shap_analysis · lime_tabular · permutation
+  synth/                    copula · twin · evaluate (fidelity, utility, privacy) · factor · scenarios
+  tda/                      mapper · persistence · lenses · point_cloud · insights
+  reporting/                stage_reports · markdown · figures · interactive
+scripts/                    one script per step of section 5
+reports/stages/             one report per stage
+docs/                       build plan, Build Record and memo
+data/external/              public series (Treasury, FRED) with SOURCES.md
+app/streamlit_app.py        dashboard of the original model (section 8)
+tests/                      simulated data; the reconciliation with the real file runs where it is present
+```
 
-* **The reported test ROC-AUC is optimistic.** 9,236 test-window loans (2014 60-month
-  survivors) were excluded as unresolved. Scoring them and adding them back with realistic
-  labels (Current/Grace → repaid, Late → adverse) gives **0.674** for the selected model
-  (all repaid: 0.671; implausible all-adverse bound: 0.732). On fully resolved 36-month loans,
-  which have no exclusion bias, it is 0.653 (`term` is constant there).
-* **Calibration.** Calibration on 2014 Q2 reduced the reported test ECE from 0.031 to 0.007,
-  and 36-month loans are well calibrated (predicted 0.142 vs observed 0.141). But the
-  calibration split shares the exclusion bias, so with realistic labels **60-month loans are
-  over-predicted** (observed 0.263 vs predicted 0.299). The TDA diagnostics independently
-  find the same over-predicted 60-month regions on the validation split.
-* Both models clearly beat the dummy. LightGBM's AUC edge over logistic regression is
-  statistically detectable but practically small: +0.0029 (paired bootstrap 95% CI
-  [0.0014, 0.0042]). Bootstrap CIs resample loans i.i.d. within one 6-month window and do
-  not capture period-to-period variation or the exclusion bias, which is larger.
-* A stratified random split gives AUC 0.689, between the realistic (0.674) and reported
-  (0.698) out-of-time values.
-* Lending Club's own grade and rate (origination model) add about +0.02 AUC. That
-  information encodes Lending Club's own underwriting and is not available pre-decision.
-* At the F1-optimal threshold chosen on calibration data (0.202): precision 0.312,
-  recall 0.590, F1 0.408.
+## 8. The original scoring model and dashboard
 
-These discrimination levels are typical of application-only Lending Club data without bureau
-scores (this export has no FICO fields).
+Before the build, CreditIQ was a scoring model for the lifetime outcome of resolved loans. It
+remains in the repository, with its dashboard.
 
-## 13. Explainability methodology
+* **Model.** LightGBM on 20 applicant and bureau fields, calibrated with a sigmoid, predicting
+  whether a loan ends charged off. Out-of-time test (loans issued 2014-07 to 2014-12): ROC-AUC
+  0.698 (0.695 to 0.702), a Gini of 0.397. Part of that comes from the loan's term: within
+  term the Gini is 0.306 for 36-month loans and 0.260 for 60-month loans (W5). On default
+  within 12 months it ranks the loans of the same months at 0.283, the baseline Stage 2 had to
+  beat.
+* **Resolved loans only.** Loans still open at the snapshot are left out, which favours the
+  headline figure; with them added under assumed outcomes the ROC-AUC is 0.674.
+  [`reports/model_card.md`](reports/model_card.md) and
+  [`reports/evaluation_summary.md`](reports/evaluation_summary.md) give the details.
+* **Explanations and topology.** TreeSHAP, permutation importance and a tabular LIME, and a
+  Mapper graph of the applicant space with persistence diagrams. These are descriptive; none
+  measures a causal effect.
+* **Decision simulation.** Expected loss and net value at score cut-offs, with the LGD (0.89)
+  and the exposure at default (0.65 of the amount lent) measured in Stage 5 as totals over the
+  charged-off loans; the 12% margin on a repaid loan is hypothetical. With these values a loan
+  breaks even at a calibrated PD of 0.172.
+* **Dashboard.** `streamlit run app/streamlit_app.py`: portfolio analysis, model performance,
+  explanations, a risk calculator, the decision simulation, the Mapper graph and the model
+  documentation. The app never trains; it reads saved artifacts and shows a setup message when
+  they are missing.
 
-| Method | Implementation | Notes |
-| --- | --- | --- |
-| **SHAP** | TreeSHAP (LightGBM); exact linear SHAP `coef x (x - training mean)` (LogReg, from stored means - no training rows) | Signed direction, binned dependence curves, attribution aggregated back to raw inputs |
-| **Permutation importance (PFI)** | Own implementation on raw inputs; ROC-AUC, log loss and Brier on calibrated scores | **Single-input** and **grouped** (related inputs shuffled jointly, e.g. income + loan amount) to handle correlation |
-| **LIME** | Tabular LIME (Ribeiro et al., 2016) with quartile discretisation; perturbations sampled from stored training quantiles/frequencies | Reports local fidelity R² and stability across seeds |
+## 9. Reproducibility
 
-On the applicant model, the three methods agree closely for LightGBM (Spearman rank
-correlations 0.95-0.96) and reasonably for logistic regression (0.75-0.90). The top raw
-inputs are `term`, `annual_inc`, `revol_util`, `inq_last_6mths` and `open_acc`. Grouped PFI
-ranks `loan_terms`, `income_and_loan_size` and `revolving_credit` highest. Mean LIME local
-R² is about 0.45, so LIME's linear story is a rough approximation; treat it as a complement
-to SHAP. None of these methods measure causal effects.
-
-## 14. Topological data analysis
-
-* **Point cloud:** a 6,000-loan sample per split, described by the applicant model's
-  engineered numeric features. Values are median-imputed and robustly standardised using
-  **training** statistics.
-* **Mapper** (Singh, Mémoli & Carlsson, 2007), implemented in `creditiq.tda.mapper`:
-  * lens (model PD, PCA, k-NN density, or 2-D combinations)
-  * rank-balanced overlapping cover
-  * single-linkage clustering at a k-NN-based scale
-  * nerve graph
-* **Diagnostics:** nodes are coloured by observed rate, predicted PD, calibration gap
-  (with binomial z-scores), risk lift and within-node AUC.
-* **Improvement ideas** are generated only from nodes with ≥ 60 loans and |z| ≥ 2.5. They are
-  hypotheses to test on later data, not validated improvements.
-* **Default graph** (validation split, PD lens): 65 nodes, with 4 calibration findings, 2
-  high-risk flares and 3 weak-discrimination regions. Miscalibrated regions appear under every
-  lens and resolution tested (notebook 08).
-* **Persistent homology:** H0 is computed from single-linkage merge heights; H1 uses
-  `ripser`. It compares adverse and repaid loans as a descriptive geometric summary.
-
-## 15. Leakage prevention approach
-
-1. **Availability audit** of all 51 source columns (pre-underwriting, at-origination,
-   outcome-derived, sensitive, uncertain, identifier/metadata), each with a written rationale
-   ([`reports/leakage_audit.md`](reports/leakage_audit.md)).
-2. **Two feature sets:**
-   * `applicant` is primary and uses applicant and bureau fields only.
-   * `origination` is clearly labelled and adds sub-grade, rate, instalment, verification
-     and listing status.
-
-   `loan_amnt` is flagged as *uncertain*: Lending Club's dictionary says credit-department
-   reductions are reflected in it.
-3. **Hard guards:** feature sets are validated against the audit, and a hard-coded deny-list
-   rejects outcome fields even if the YAML is mis-edited.
-4. **Empirical screen:** single-column AUC on the training split. For example, `recoveries`
-   alone reaches AUC 0.97.
-5. **Train-only preprocessing; schema-enforced inference.** Extra columns, including outcome
-   fields, never reach a model.
-6. **Tests** cover all of the above, including bit-identical retraining with scrambled test
-   labels.
-
-## 16. Limitations
-
-* Retrospective lifetime outcome on resolved loans; not a fixed-horizon or regulatory PD.
-* Selection bias (approved loans only) and exclusion bias in 2014 60-month vintages.
-  Headline metrics are optimistic, and realistic bounds are reported.
-* Calibration was fitted on a split with the same exclusion bias. 60-month PDs are likely
-  overstated.
-* Temporal drift: one 6-month test window; calibration may not transfer.
-* No bureau scores, no application timestamps, no loan identifier (duplicates checked by
-  fingerprint; none found). `loan_amnt` and `mths_since_last_major_derog` are flagged as
-  uncertain availability.
-* Decision economics (LGD 0.85, EAD 100%, margin 12%) are **hypothetical**.
-* Segment and TDA analyses are descriptive. No protected attributes exist and none were
-  inferred; similar metrics across groups do not establish fairness.
-
-## 17. Future improvements
-
-* Survival (time-to-default) modelling to treat unresolved loans as censored instead of
-  excluding them.
-* Calibrate on fully matured cohorts (or per term) and re-validate on a later period.
-* Rolling-origin evaluation and block bootstrap by issue month.
-* Test TDA-suggested segment recalibration on later vintages; monitor topological drift.
-* Reject inference; monotonic constraints and a scorecard (WoE/IV) baseline.
-
----
-
-### Reproducibility notes
-
-* **Seeds:** fixed via `project.random_seed`.
-* **Splits:** date-based.
-* **Tie-break:** grid candidates within 0.0005 validation AUC are broken by log loss.
-* **Artifacts:** record library versions and the full config (`models/<set>/metadata.json`).
-* **Platform:** validated on Windows 11 with Python 3.12.13 and the versions in
+* **Seeds:** `project.random_seed` (42) for real loans and `simulator.seed` (11) for
+  simulated loans, both in the input register.
+* **Splits:** by issue date: train 2012-2013, validation 2014 Q1, calibration 2014 Q2, test
+  2014 Q3-Q4.
+* **Rebuild:** see the Build Record, section 7.
+* **Platform:** validated on Windows 11 with Python 3.12 and the versions in
   [`requirements.txt`](requirements.txt).
+
+## 10. Deployment (Streamlit Community Cloud)
+
+Not deployed yet. The app runs from the repository with only `requirements.txt` installed (it
+falls back to `src/` when the `creditiq` package is not installed) and reads
+[`.streamlit/config.toml`](.streamlit/config.toml), which hides error details from visitors.
+
+1. In Community Cloud choose this repository, branch `main`, entry point
+   `app/streamlit_app.py`, and **Python 3.12** under *Advanced settings*. No secrets are
+   needed.
+2. **Runtime artifacts are git-ignored** (`models/`, `reports/metrics/`, `data/processed/tda/`).
+   Without them the deployed app shows setup messages instead of predictions. Publishing them is
+   the owner's decision:
+   * `models/<feature_set>/*.joblib` and `metadata.json`, and the aggregate tables in
+     `reports/metrics/<feature_set>/`, hold fitted parameters and aggregates, not loan records.
+     Exclude `reports/metrics/data_profile.json`: it lists the most frequent raw values. Joblib
+     files are pickles: load only artifacts you produced yourself.
+   * `data/processed/tda/*.parquet` holds **row-level** standardised samples of real loans. Do
+     not publish them; the Mapper page then shows its setup message.

@@ -326,6 +326,27 @@ def plot_importance(
     return fig
 
 
+def plot_shap_beeswarm(explanation, title: str, seed: int, max_display: int = 15) -> plt.Figure:
+    """SHAP beeswarm whose dots are placed the same way on every run.
+
+    The beeswarm of shap 0.53 shuffles and jitters its dots with NumPy's global generator and
+    takes no generator of its own, so the global one is seeded for the call and its state is
+    restored afterwards.
+    """
+    import shap
+
+    plt.figure()
+    state = np.random.get_state()
+    np.random.seed(seed)
+    try:
+        shap.plots.beeswarm(explanation, max_display=max_display, show=False)
+    finally:
+        np.random.set_state(state)
+    fig = plt.gcf()
+    fig.suptitle(title, fontsize=10)
+    return fig
+
+
 def plot_decision_curve(
     curve: pd.DataFrame, lgd: float, ead_fraction: float, margin: float, chosen: float | None = None
 ) -> plt.Figure:
@@ -345,8 +366,8 @@ def plot_decision_curve(
     if chosen is not None:
         ax.axvline(chosen, color="black", ls=":", lw=1, label=f"Break-even PD ({chosen:.3f})")
     ax.set_title(
-        f"HYPOTHETICAL decision simulation (LGD={lgd:.0%}, EAD={ead_fraction:.0%}, "
-        f"margin={margin:.0%})"
+        f"Decision simulation (LGD={lgd:.0%}, EAD={ead_fraction:.0%} as measured; "
+        f"HYPOTHETICAL margin={margin:.0%})"
     )
     fig.legend(loc="lower right", bbox_to_anchor=(0.88, 0.15))
     return fig

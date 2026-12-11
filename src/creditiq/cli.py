@@ -20,6 +20,23 @@ SYNTHETIC_PATH_OVERRIDES = {
     "metrics_dir": "data/synthetic/reports/metrics",
 }
 
+# Stage 7's synthetic twin of the loan file (scripts/build_twin.py), in ``paths.twin_dir``.
+TWIN_FILE = "twin_loans.parquet"
+
+
+def twin_path_overrides(twin_dir: str) -> dict[str, str]:
+    """The twin as the source, with every output under the twin's folder."""
+    return {
+        "raw_file": f"{twin_dir}/{TWIN_FILE}",
+        "interim_dir": f"{twin_dir}/interim",
+        "processed_dir": f"{twin_dir}/processed",
+        "models_dir": f"{twin_dir}/models",
+        "reports_dir": f"{twin_dir}/reports",
+        "figures_dir": f"{twin_dir}/reports/figures",
+        "metrics_dir": f"{twin_dir}/reports/metrics",
+    }
+
+
 PROCESSED_FILE = "loans_model.parquet"
 CLEAN_ALL_FILE = "loans_clean_all_statuses.parquet"
 
@@ -32,6 +49,12 @@ def base_parser(description: str) -> argparse.ArgumentParser:
         action="store_true",
         help="Use SYNTHETIC data; all outputs go to data/synthetic/ (never real artifacts).",
     )
+    parser.add_argument(
+        "--twin",
+        action="store_true",
+        help="Use the Stage 7 synthetic twin (scripts/build_twin.py); all outputs go to "
+        "data/synthetic/twin/.",
+    )
     parser.add_argument("--log-level", default=None, help="Logging level (default INFO).")
     return parser
 
@@ -39,9 +62,16 @@ def base_parser(description: str) -> argparse.ArgumentParser:
 def config_from_args(args: argparse.Namespace) -> Config:
     setup_logging(args.log_level)
     cfg = load_config(args.config)
-    if getattr(args, "synthetic", False):
+    synthetic, twin = getattr(args, "synthetic", False), getattr(args, "twin", False)
+    if synthetic and twin:
+        raise SystemExit("Choose --synthetic or --twin, not both.")
+    if synthetic:
         cfg = cfg.with_overrides({"paths": SYNTHETIC_PATH_OVERRIDES})
         logger.warning("SYNTHETIC MODE: outputs are written under data/synthetic/ only.")
+    if twin:
+        twin_dir = str(cfg["paths"]["twin_dir"]).rstrip("/")
+        cfg = cfg.with_overrides({"paths": twin_path_overrides(twin_dir)})
+        logger.warning("TWIN MODE: the Stage 7 synthetic twin; outputs under %s/.", twin_dir)
     return cfg
 
 

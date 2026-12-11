@@ -9,6 +9,8 @@ data/synthetic/*
 *.parquet
 *.csv
 !sql/*.csv
+# Public series with their retrieval dates (data/external/SOURCES.md); no loan records.
+!data/external/*.csv
 
 # --- Model artifacts (derived from restricted data; regenerate locally) ---
 models/*

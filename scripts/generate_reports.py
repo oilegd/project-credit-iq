@@ -172,11 +172,14 @@ def explanations(cfg, fs: str, processed: pd.DataFrame) -> None:
         ),
         fig_dir / f"shap_importance_{fs}.png",
     )
-    figs.plt.figure()
-    shap.plots.beeswarm(objects[f"shap_{sel}"].to_explanation(), max_display=15, show=False)
-    fig = figs.plt.gcf()
-    fig.suptitle(f"SHAP summary - {sel} ({fs}); model contribution, not causality", fontsize=10)
-    figs.save(fig, fig_dir / f"shap_beeswarm_{fs}.png")
+    figs.save(
+        figs.plot_shap_beeswarm(
+            objects[f"shap_{sel}"].to_explanation(),
+            f"SHAP summary - {sel} ({fs}); model contribution, not causality",
+            cfg.seed,
+        ),
+        fig_dir / f"shap_beeswarm_{fs}.png",
+    )
     figs.save(
         figs.plot_dependence(
             tables[f"shap_dependence_{sel}"],

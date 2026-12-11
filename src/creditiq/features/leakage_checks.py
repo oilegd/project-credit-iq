@@ -49,6 +49,15 @@ KNOWN_LEAKAGE_COLUMNS = frozenset(
         "settlement_status",
         "is_adverse",
         "split",
+        # Built by creditiq.data.target.build_loan_outcomes from outcome fields.
+        "loan_id",
+        "exit_type",
+        "exit_month",
+        "months_observed",
+        "payments_made",
+        "default_12m",
+        "default_24m",
+        "default_36m",
     }
 )
 

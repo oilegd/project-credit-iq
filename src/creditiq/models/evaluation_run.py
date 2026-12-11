@@ -304,7 +304,9 @@ def run_evaluation(
             ],
             "decision_assumptions": assumptions.to_dict(),
             "decision_breakeven_pd": breakeven_pd(assumptions),
-            "assumptions_are_hypothetical": True,
+            # LGD and exposure come from Stage 5's measurement; the margin is an illustration.
+            "decision_measured_inputs": ["lgd", "ead_fraction"],
+            "decision_hypothetical_inputs": ["profit_rate_good_loan"],
         }
     )
     return out

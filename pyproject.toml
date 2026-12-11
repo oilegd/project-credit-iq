@@ -27,11 +27,14 @@ dependencies = [
     "openpyxl>=3.1",
     "altair>=5.0",
     "networkx>=3.0",
+    "statsmodels>=0.14",
 ]
 
 [project.optional-dependencies]
 # Persistent homology in dimension 1 (loops); H0 works without it.
 tda = ["ripser>=0.6"]
+# Stage 2 PD models: Explainable Boosting Machine and the neural-network benchmark.
+models = ["interpret-core>=0.6", "torch>=2.2"]
 dev = [
     "pytest>=8.0",
     "ruff>=0.5",
@@ -62,6 +65,7 @@ ignore = ["N803", "N806"]
 [tool.ruff.lint.per-file-ignores]
 # Markdown report templates contain long table rows by design.
 "src/creditiq/reporting/markdown.py" = ["E501"]
+"src/creditiq/reporting/stage_reports.py" = ["E501"]
 # UI layers: long user-facing captions and chart encodings.
 "src/creditiq/reporting/interactive.py" = ["E501"]
 "app/streamlit_app.py" = ["E402", "E501"]

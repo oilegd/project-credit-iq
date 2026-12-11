@@ -1,1 +1,1 @@
-"""Hypothetical decision simulation and segment analysis."""
+"""Decision simulation, segments, and the loss, cash flow, funding and pricing models."""

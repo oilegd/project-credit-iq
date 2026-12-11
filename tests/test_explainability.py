@@ -162,3 +162,38 @@ def test_select_candidate_breaks_near_ties_on_log_loss():
     ]
     assert select_candidate(rows, "roc_auc", tolerance=0.0005) == 0
     assert select_candidate(rows, "roc_auc", tolerance=0.0) == 1
+
+
+# ----------------------------------------------------------------- reproducible figures
+def test_shap_beeswarm_is_reproducible_and_restores_numpy_state():
+    """Regression: the beeswarm jitters with NumPy's global generator (rebuild check, Stage 9)."""
+    import io
+
+    import shap
+
+    from creditiq.reporting import figures as figs
+
+    figs.plt.switch_backend("Agg")
+    rng = np.random.default_rng(0)
+    explanation = shap.Explanation(
+        values=rng.normal(size=(300, 4)),
+        base_values=np.zeros(300),
+        data=rng.normal(size=(300, 4)),
+        feature_names=["a", "b", "c", "d"],
+    )
+
+    def png() -> bytes:
+        fig = figs.plot_shap_beeswarm(explanation, "test", seed=7)
+        buffer = io.BytesIO()
+        fig.savefig(buffer, format="png")
+        figs.plt.close(fig)
+        return buffer.getvalue()
+
+    np.random.seed(123)
+    before = np.random.get_state()
+    first = png()
+    after = np.random.get_state()
+    assert before[0] == after[0] and np.array_equal(before[1], after[1])
+    assert before[2:] == after[2:]
+    np.random.seed(999)  # another global state leaves the figure unchanged
+    assert png() == first

@@ -11,8 +11,16 @@ it never trains models.
 from __future__ import annotations
 
 import os
+import sys
 from datetime import date
 from pathlib import Path
+
+# Deployments that install only requirements.txt (e.g. Streamlit Community Cloud) do not
+# install the local package; fall back to the in-repo source tree.
+try:
+    import creditiq  # noqa: F401
+except ModuleNotFoundError:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 import matplotlib
 
@@ -186,7 +194,7 @@ def get_cloud(processed_dir: str, feature_set: str, split: str) -> pd.DataFrame 
     return pd.read_parquet(p) if p.is_file() else None
 
 
-@st.cache_data(show_spinner="Building Mapper graph ...")
+@st.cache_data(show_spinner="Building Mapper graph ...", max_entries=32)
 def run_mapper(
     processed_dir: str,
     feature_set: str,
@@ -223,7 +231,7 @@ def run_mapper(
     }
 
 
-@st.cache_data(show_spinner="Computing persistent homology ...")
+@st.cache_data(show_spinner="Computing persistent homology ...", max_entries=8)
 def run_persistence(
     processed_dir: str, feature_set: str, split: str, n: int, seed: int
 ) -> pd.DataFrame:
@@ -327,10 +335,11 @@ def page_overview(cfg: Config, res: dict | None) -> None:
     if realistic is not None:
         st.warning(
             f"**Read the headline AUC with care.** {int(realistic['n_unresolved_added']):,} test-window "
-            f"loans (all 60-month) were excluded as unresolved. If they are included with a realistic "
-            f"label (Current/Grace repaid, Late adverse) the test ROC-AUC is "
-            f"**{realistic['roc_auc']:.3f}** instead of {row['roc_auc']:.3f}. On fully resolved "
-            f"36-month loans it is **{s36['roc_auc'].iloc[0]:.3f}**. See *Model Performance → Robustness*.",
+            f"loans were excluded as unresolved (outcome unknown at the snapshot). Under an *assumed* "
+            f"labelling (Current/Grace repaid, Late adverse) the test ROC-AUC would be "
+            f"**{realistic['roc_auc']:.3f}** instead of {row['roc_auc']:.3f}; this is a scenario, not an "
+            f"observed result. On fully resolved 36-month loans it is "
+            f"**{s36['roc_auc'].iloc[0]:.3f}**. See *Model Performance → Robustness*.",
             icon="🔎",
         )
 
@@ -345,7 +354,8 @@ def page_overview(cfg: Config, res: dict | None) -> None:
   whether the three agree.
 - **Maps** the applicant space with **topological data analysis** (Mapper graphs, persistent
   homology) to find regions where the model is miscalibrated or weak.
-- **Simulates** approval cut-offs under explicit, *hypothetical* economics.
+- **Simulates** approval cut-offs with the loss given default and exposure measured on the
+  charged-off loans, and a *hypothetical* margin on repaid loans.
 """
         )
         splits = pd.DataFrame(
@@ -1059,9 +1069,11 @@ def page_prediction(cfg: Config, feature_set: str, res: dict | None) -> None:
 
 # ----------------------------------------------------------------------------- decision
 def page_decision(cfg: Config, res: dict | None) -> None:
-    st.header("Hypothetical decision simulation")
+    st.header("Decision simulation")
     st.warning(
-        "All economics are **user-chosen hypothetical assumptions**, not estimated LGD/EAD or margins. "
+        "LGD and exposure at default start at the values measured on the charged-off loans of "
+        "2012-2014 (undiscounted; one value for every loan). The margin on a repaid loan is a "
+        "**hypothetical** assumption. Move the sliders to try other values. "
         "The label is Lending Club's historical charge-off outcome, not a regulatory default. Not an approval system.",
         icon="⚠️",
     )
@@ -1070,8 +1082,8 @@ def page_decision(cfg: Config, res: dict | None) -> None:
         return
     d = cfg["decision"]
     c = st.columns(4)
-    lgd = c[0].slider("LGD (loss given default)", 0.0, 1.0, float(d["lgd"]), 0.05)
-    ead = c[1].slider("EAD (fraction of loan amount)", 0.1, 1.0, float(d["ead_fraction"]), 0.05)
+    lgd = c[0].slider("LGD (loss given default)", 0.0, 1.0, float(d["lgd"]), 0.01)
+    ead = c[1].slider("EAD (fraction of loan amount)", 0.1, 1.0, float(d["ead_fraction"]), 0.01)
     margin = c[2].slider(
         "Lifetime margin on repaid loan", 0.0, 0.4, float(d["profit_rate_good_loan"]), 0.01
     )

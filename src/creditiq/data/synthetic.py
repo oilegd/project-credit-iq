@@ -90,6 +90,25 @@ def make_synthetic_loans(n: int = 3000, seed: int = 0) -> pd.DataFrame:
     recoveries = np.where(adverse, np.round((loan_amnt - total_rec_prncp) * 0.1, 2), 0.0)
     out_prncp = np.where(unresolved, np.round(loan_amnt * 0.4, 2), 0.0)
 
+    # Month of the last payment, drawn from a separate stream so that every other column
+    # is unchanged. Charged-off loans stop paying part-way through the term, about half of
+    # the repaid loans prepay, and unresolved loans are still paying at the snapshot.
+    pay_rng = np.random.default_rng([seed, 1])
+    u = pay_rng.uniform(size=n)
+    months_paid = np.where(
+        adverse,
+        np.floor(u * 0.8 * term_months),
+        np.where(u < 0.55, 1 + np.floor(u / 0.55 * (term_months - 4)), term_months),
+    ).astype(int)
+    issue_period = pd.PeriodIndex(issue_d, freq="M")
+    last_pymnt_d = (issue_period + months_paid).to_timestamp()
+    snapshot_pay = pd.Timestamp("2019-03-01") - pd.to_timedelta(
+        pay_rng.integers(0, 3, size=n) * 31, unit="D"
+    )
+    last_pymnt_d = pd.DatetimeIndex(
+        np.where(unresolved, snapshot_pay.to_period("M").to_timestamp(), last_pymnt_d)
+    )
+
     df = pd.DataFrame(
         {
             "loan_amnt": loan_amnt,
@@ -141,7 +160,7 @@ def make_synthetic_loans(n: int = 3000, seed: int = 0) -> pd.DataFrame:
             "total_rec_late_fee": np.where(adverse, 15.0, 0.0),
             "recoveries": recoveries,
             "collection_recovery_fee": np.round(recoveries * 0.18, 2),
-            "last_pymnt_d": issue_d + pd.DateOffset(months=12),
+            "last_pymnt_d": last_pymnt_d,
             "last_pymnt_amnt": installment,
             "next_pymnt_d": pd.Series(pd.NaT, index=range(n)).where(
                 ~unresolved, pd.Timestamp("2019-04-01")
