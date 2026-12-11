@@ -125,7 +125,7 @@ price first, explanations once the models were final.
 | Out of time | Models are fitted on loans issued in 2012-2013, tuned on 2014 Q1, chosen and calibrated on 2014 Q2, and tested on 2014 Q3 and Q4, with intervals from a bootstrap over issue months. |
 | No leakage | Every column of the file is classed by when it is known; outcome fields are refused by a hard-coded list. |
 | Inputs registered | Every configuration value a stage uses has a rule or a source in [config/input_register.yaml](config/input_register.yaml); a test fails if a registered value differs from the configuration or a number in a registered section has no entry. |
-| Rebuild | Each stage run twice gives files with the same SHA-256 hash, apart from the exceptions stated in the Build Record. |
+| Rebuild | The whole pipeline, run from start to end, gave the files of the stages' own runs with the same SHA-256 hash, apart from those that record a fit time or a date (Build Record, section 7). |
 | Warnings | Every known limit is numbered in the Build Record (section 5) and stays there, open or closed with its reason. |
 
 Choices made during the build are listed in the Build Record (section 2) and await the

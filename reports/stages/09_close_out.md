@@ -10,7 +10,7 @@ a source, and is every open limit listed?
 
 **Answer.**
 
-* Rebuild: not compared yet: it needs two full runs of the pipeline.
+* Rebuild: 215 of 232 files identical; 17 differ, all for a stated reason.
 * Inputs: all 193 registered inputs have a rule or a source and match the configuration, and no number in a registered section is left out.
 * Open: 33 of 39 warnings are open (section 3);
   65 of 66 modelling choices await the analyst's
@@ -18,7 +18,40 @@ a source, and is every open limit listed?
 
 ## 1. Rebuild
 
-No two manifests were compared. Take one after each full run of the pipeline (`make pipeline`) and compare them: see the usage at the top of `scripts/close_out.py`.
+Manifests `run0` (2026-12-11 02:30 UTC) and `run1` (2026-12-11 03:22 UTC), compared file by file.
+
+| Area | differs | identical |
+| --- | --- | --- |
+| data/interim | 0 | 4 |
+| data/processed | 0 | 11 |
+| data/synthetic | 0 | 33 |
+| models | 14 | 9 |
+| reports | 3 | 2 |
+| reports/figures | 0 | 43 |
+| reports/metrics | 0 | 104 |
+| reports/stages | 0 | 9 |
+
+Files that are not identical:
+
+| File | State | Reason |
+| --- | --- | --- |
+| models/applicant/dummy.joblib | differs | the bundle carries the original model's metadata, which records its training time |
+| models/applicant/lightgbm.joblib | differs | the bundle carries the original model's metadata, which records its training time |
+| models/applicant/logistic_regression.joblib | differs | the bundle carries the original model's metadata, which records its training time |
+| models/applicant/metadata.json | differs | the training time and the fit time of each model |
+| models/applicant/validation_metrics.csv | differs | a column holds the fit time of each model |
+| models/origination/dummy.joblib | differs | the bundle carries the original model's metadata, which records its training time |
+| models/origination/lightgbm.joblib | differs | the bundle carries the original model's metadata, which records its training time |
+| models/origination/logistic_regression.joblib | differs | the bundle carries the original model's metadata, which records its training time |
+| models/origination/metadata.json | differs | the training time and the fit time of each model |
+| models/origination/validation_metrics.csv | differs | a column holds the fit time of each model |
+| models/pd_models/default_12m.joblib | differs | each Stage 2 model stores the fit time of each model |
+| models/pd_models/default_36m.joblib | differs | each Stage 2 model stores the fit time of each model |
+| models/survival/hazard_models.joblib | differs | each hazard model stores its own fit time (Build Record, section 7, Stage 4) |
+| models/synth/twin_generator.joblib | differs | the generator holds the Stage 4 hazard model, which stores its own fit time (found in the first full rebuild, not named before it) |
+| reports/data_dictionary.md | differs | the header gives the date on which the dictionary was written |
+| reports/evaluation_summary.md | differs | a table shows the fit time of each model, and the header the date on which the summary was written |
+| reports/model_card.md | differs | the card gives the training time |
 
 ## 2. Inputs
 

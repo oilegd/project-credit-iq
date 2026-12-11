@@ -1,6 +1,6 @@
 # CreditIQ — Build Plan
 
-*Final plan before the build, revised 2026-12-09: hour budgets and AI-process framing removed, scope trimmed to what the data can support. Replaces section 5 of [CREDITIQ_PLAN.md](CREDITIQ_PLAN.md); the audit in sections 1 to 4 of that file still stands. Nothing here has been implemented.*
+*Final plan before the build, revised 2026-12-09: hour budgets and AI-process framing removed, scope trimmed to what the data can support. Replaces section 5 of `CREDITIQ_PLAN.md`, an earlier audit and plan that is not in this repository; the audit in sections 1 to 4 of that file still stands. Nothing here has been implemented.*
 
 ## Summary
 

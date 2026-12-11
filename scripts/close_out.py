@@ -71,6 +71,10 @@ EXPECTED_TO_DIFFER = {
     "on which the summary was written",
     "reports/model_card.md": "the card gives the training time",
     "reports/data_dictionary.md": "the header gives the date on which the dictionary was written",
+    # Not named before the first comparison: found when the first full run was compared with
+    # the outputs of the stages' own runs (Build Record, Stage 9 tests).
+    "models/synth/twin_generator.joblib": "the generator holds the Stage 4 hazard model, "
+    "which stores its own fit time (found in the first full rebuild, not named before it)",
 }
 
 

@@ -6,7 +6,7 @@
 
 * **Model:** `lightgbm` (selected on validation roc_auc) with
   `sigmoid` probability calibration.
-* **Version:** 0.1.0; trained 2026-10-11T21:47:51+00:00
+* **Version:** 0.1.0; trained 2026-12-11T02:38:46+00:00
   (Python 3.12.13, scikit-learn 1.9.1,
   LightGBM 4.7.0).
 * **Inputs:** 20 raw applicant/bureau fields: `loan_amnt`, `annual_inc`, `dti`, `delinq_2yrs`, `inq_last_6mths`, `mths_since_last_delinq`, `mths_since_last_record`, `mths_since_last_major_derog`, `open_acc`, `pub_rec`, `revol_bal`, `revol_util`, `total_acc`, `collections_12_mths_ex_med`, `term`, `emp_length`, `home_ownership`, `purpose`, `earliest_cr_line`, `issue_d`.

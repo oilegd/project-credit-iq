@@ -21,7 +21,7 @@ CreditIQ follows the 423,810 Lending Club loans issued from 2012 to 2014 from th
 
 ## How far to trust it
 
-* **Checks.** Each estimator is run first on simulated loans with a known answer, and each passes except the twin's copulas (Q2). Models are tested on loans issued after those they were fitted on, with intervals. A hard-coded list refuses every outcome field as a model input, and a test checks it. Each stage, run twice, gave identical files, apart from the exceptions stated in the Build Record. Every number in the build's configuration sections has a rule or a source in the input register (193 entries) **[F]**.
+* **Checks.** Each estimator is run first on simulated loans with a known answer, and each passes except the twin's copulas (Q2). Models are tested on loans issued after those they were fitted on, with intervals. A hard-coded list refuses every outcome field as a model input, and a test checks it. The whole pipeline, run from start to end, gave the same files as the stages' own runs, apart from those that record a fit time or a date; it also rewrote two rows of the data dictionary, which the original project had left older than its configuration. Every number in the build's configuration sections has a rule or a source in the input register (193 entries) **[F]**.
 * **Main limits.** Only approved loans are in the file. The models learn calm years: the 2014 loans defaulted 1.02 to 1.13 times what they expected within 36 months (W18). The default date is derived from the principal repaid (W1). Losses are undiscounted. The scenarios rest on a bridge that failed its check (W35). 33 of the 39 warnings are open. All are listed in the Build Record (section 5) and in the [close-out report](../reports/stages/09_close_out.md).
 
 ## What is still open
@@ -35,4 +35,4 @@ For Onur to decide:
 5. **Sharing derived data.** May data derived from the Lending Club file, such as the twin, be passed on (P53)? Until that is settled it stays on this machine.
 6. **Review of the build.** D8 named the repository, [oilegd/project-credit-iq](https://github.com/oilegd/project-credit-iq). The build was pushed there at close-out, before Onur's review of it (D7), so the review starts from what is published.
 
-Not yet done: the plan's rebuild check, a run of the whole pipeline twice compared file by file. The commands are in the README (section 5).
+The rebuild check compared one full run of the pipeline with the stages' own runs (Build Record, Stage 9 tests). The commands for comparing two full runs are in the README (section 5).

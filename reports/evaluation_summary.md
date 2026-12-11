@@ -33,9 +33,9 @@ lowest validation log loss wins). Validation metrics are on raw (uncalibrated) s
 
 | model | roc_auc | pr_auc | brier | log_loss | fit_seconds |
 | --- | --- | --- | --- | --- | --- |
-| dummy | 0.5000 | 0.1649 | 0.1377 | 0.4478 | 0.7793 |
-| logistic_regression | 0.6698 | 0.2780 | 0.1307 | 0.4228 | 10.6911 |
-| lightgbm | 0.6753 | 0.2836 | 0.1302 | 0.4209 | 31.4514 |
+| dummy | 0.5000 | 0.1649 | 0.1377 | 0.4478 | 1.0958 |
+| logistic_regression | 0.6698 | 0.2780 | 0.1307 | 0.4228 | 12.1900 |
+| lightgbm | 0.6753 | 0.2836 | 0.1302 | 0.4209 | 17.2906 |
 
 ### Calibration method selection (5-fold CV inside the calibration split)
 
@@ -279,9 +279,9 @@ lowest validation log loss wins). Validation metrics are on raw (uncalibrated) s
 
 | model | roc_auc | pr_auc | brier | log_loss | fit_seconds |
 | --- | --- | --- | --- | --- | --- |
-| dummy | 0.5000 | 0.1649 | 0.1377 | 0.4478 | 1.0887 |
-| logistic_regression | 0.6884 | 0.2953 | 0.1291 | 0.4170 | 14.3805 |
-| lightgbm | 0.6930 | 0.2993 | 0.1286 | 0.4149 | 28.0748 |
+| dummy | 0.5000 | 0.1649 | 0.1377 | 0.4478 | 1.2573 |
+| logistic_regression | 0.6884 | 0.2953 | 0.1291 | 0.4170 | 14.3249 |
+| lightgbm | 0.6930 | 0.2993 | 0.1286 | 0.4149 | 19.1840 |
 
 ### Calibration method selection (5-fold CV inside the calibration split)
 
